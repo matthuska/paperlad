@@ -45,6 +45,7 @@ class UploadWorker(context: Context, params: WorkerParameters) : CoroutineWorker
                 dao.markUploaded(upload.id, outcome.taskId, attempt)
                 file.delete()
                 notifications.uploaded(upload)
+                container.uploads.scheduleConsumptionCheck(upload.id)
                 Result.success()
             }
             is UploadOutcome.Retry -> {

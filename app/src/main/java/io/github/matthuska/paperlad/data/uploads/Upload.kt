@@ -16,6 +16,12 @@ enum class UploadStatus {
 
     /** Gave up; [Upload.error] says why. The user can retry. */
     FAILED,
+
+    /** Paperless consumed it into document [Upload.documentId]. */
+    CONSUMED,
+
+    /** Uploaded, but Paperless couldn't consume it (e.g. a duplicate); [Upload.error] says why. */
+    REJECTED,
 }
 
 /** One scanned document on its way to Paperless: a row in the "recent uploads" list. */
@@ -33,4 +39,6 @@ data class Upload(
     /** Last error: final for FAILED, or the reason for the pending retry while QUEUED. */
     val error: String? = null,
     val attempts: Int = 0,
+    /** The Paperless document created from this upload (added in schema version 2). */
+    val documentId: Int? = null,
 )

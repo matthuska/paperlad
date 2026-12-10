@@ -20,6 +20,18 @@ import java.io.IOException
 import java.net.UnknownServiceException
 import java.util.concurrent.TimeUnit
 
+/** Where Paperless is with consuming an uploaded file. */
+enum class TaskState { PENDING, RUNNING, SUCCESS, FAILURE }
+
+/** A consumption task from `/api/tasks/`. */
+data class ConsumptionTask(
+    val state: TaskState,
+    /** Paperless's result text, e.g. "Success. New document id 42 created" or why it failed. */
+    val message: String?,
+    /** The created document, once [state] is SUCCESS. */
+    val documentId: Int?,
+)
+
 /** What `GET /api/` tells us about the server. */
 data class ServerInfo(
     /** API version the server speaks by default (X-Api-Version), e.g. 10. */
@@ -33,9 +45,10 @@ data class ServerInfo(
  * Each method maps to one endpoint; new features (documents, tags, search)
  * are new methods here plus their response types.
  *
- * No API version is pinned yet: the endpoints used so far behave the same in
- * API v9 and v10. Pin one (Accept: application/json; version=N) once we use
- * version-dependent endpoints such as /api/tasks/.
+ * No API version is pinned: servers currently support v9 and v10 and answer
+ * 406 to versions they don't know, so pinning either would lock out some
+ * servers. The one version-dependent endpoint (/api/tasks/) is parsed in both
+ * shapes instead.
  */
 class PaperlessApi(
     private val http: OkHttpClient,
@@ -69,6 +82,23 @@ class PaperlessApi(
             when (val taskId = parseTaskId(response.body.string())) {
                 null -> ApiResult.Failure(ApiError.InvalidResponse("Upload accepted, but no task ID in the response."))
                 else -> ApiResult.Success(taskId)
+            }
+        }
+    }
+
+    /**
+     * `GET /api/tasks/?task_id=…`: the consumption task for an upload, or
+     * null while Paperless doesn't list it yet.
+     */
+    suspend fun getTask(taskId: String): ApiResult<ConsumptionTask?> {
+        val url = endpoint("api/tasks/").newBuilder().addQueryParameter("task_id", taskId).build()
+        return call(authorized(url).get().build()) { response ->
+            val body = response.body.string()
+            val element = runCatching { json.parseToJsonElement(body) }.getOrNull()
+            if (element == null) {
+                ApiResult.Failure(ApiError.InvalidResponse("The tasks endpoint didn't return JSON."))
+            } else {
+                ApiResult.Success(parseTask(element, taskId))
             }
         }
     }
@@ -112,6 +142,35 @@ class PaperlessApi(
             .readTimeout(60, TimeUnit.SECONDS)
             .writeTimeout(120, TimeUnit.SECONDS)
             .build()
+
+        /**
+         * API v9 answers with a bare list of tasks, v10 with a paginated
+         * `{"count": …, "results": [ … ]}`. The fields we need (`task_id`,
+         * `status`, `result`, `related_document`) are the same in both.
+         */
+        internal fun parseTask(element: JsonElement, taskId: String): ConsumptionTask? {
+            val tasks = when (element) {
+                is JsonArray -> element
+                is JsonObject -> element["results"] as? JsonArray ?: return null
+                else -> return null
+            }.filterIsInstance<JsonObject>()
+            val task = tasks.firstOrNull { it.string("task_id") == taskId } ?: tasks.firstOrNull() ?: return null
+
+            val state = when (task.string("status")?.uppercase()) {
+                "SUCCESS" -> TaskState.SUCCESS
+                "FAILURE", "REVOKED" -> TaskState.FAILURE
+                "STARTED", "RETRY" -> TaskState.RUNNING
+                else -> TaskState.PENDING // PENDING, RECEIVED, unknown
+            }
+            return ConsumptionTask(
+                state = state,
+                message = task.string("result")?.trim()?.ifBlank { null }?.take(500),
+                // related_document is a string ("42") in current servers, a number in some.
+                documentId = task.string("related_document")?.toIntOrNull(),
+            )
+        }
+
+        private fun JsonObject.string(key: String): String? = (this[key] as? JsonPrimitive)?.contentOrNull
 
         /** post_document returns the UUID as a bare JSON string: "a1b2…". */
         internal fun parseTaskId(body: String): String? {

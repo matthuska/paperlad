@@ -41,11 +41,30 @@ class UploadNotifications(private val context: Context) {
         )
     }
 
+    // Each upload has one notification; later stages replace earlier ones.
+
     fun uploaded(upload: Upload) = notify(
         upload,
         builder(CHANNEL_RESULTS)
             .setContentTitle("Uploaded to Paperless")
-            .setContentText(upload.displayName()),
+            .setContentText("${upload.displayName()} · processing…")
+            .setOnlyAlertOnce(true),
+    )
+
+    fun consumed(upload: Upload) = notify(
+        upload,
+        builder(CHANNEL_RESULTS)
+            .setContentTitle("Added to Paperless")
+            .setContentText(upload.displayName())
+            .setOnlyAlertOnce(true),
+    )
+
+    fun rejected(upload: Upload, reason: String) = notify(
+        upload,
+        builder(CHANNEL_RESULTS)
+            .setContentTitle("Paperless didn't add ${upload.displayName()}")
+            .setContentText(reason)
+            .setStyle(NotificationCompat.BigTextStyle().bigText(reason)),
     )
 
     fun failed(upload: Upload, reason: String) = notify(

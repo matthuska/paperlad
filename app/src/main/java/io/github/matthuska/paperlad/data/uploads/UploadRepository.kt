@@ -10,6 +10,7 @@ import androidx.work.OneTimeWorkRequestBuilder
 import androidx.work.OutOfQuotaPolicy
 import androidx.work.WorkManager
 import androidx.work.workDataOf
+import io.github.matthuska.paperlad.work.ConsumptionWorker
 import io.github.matthuska.paperlad.work.UploadWorker
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.Flow
@@ -77,6 +78,7 @@ class UploadRepository(
     /** Forgets an upload and deletes its PDF if it's still here. */
     suspend fun remove(id: Long) {
         workManager.cancelUniqueWork(workName(id))
+        workManager.cancelUniqueWork("consume-$id")
         dao.get(id)?.let { withContext(Dispatchers.IO) { File(pendingDir, it.fileName).delete() } }
         dao.delete(id)
     }
@@ -104,6 +106,29 @@ class UploadRepository(
             .addTag(UploadWorker.TAG)
             .build()
         workManager.enqueueUniqueWork(workName(id), policy, request)
+    }
+
+    /**
+     * After a successful upload: ask Paperless, with growing pauses, whether
+     * it consumed the file. Not urgent, so normal (not expedited) work.
+     */
+    fun scheduleConsumptionCheck(id: Long, policy: ExistingWorkPolicy = ExistingWorkPolicy.REPLACE) {
+        val request = OneTimeWorkRequestBuilder<ConsumptionWorker>()
+            .setInputData(workDataOf(ConsumptionWorker.KEY_UPLOAD_ID to id))
+            .setConstraints(Constraints.Builder().setRequiredNetworkType(NetworkType.CONNECTED).build())
+            .setInitialDelay(5, TimeUnit.SECONDS)
+            .setBackoffCriteria(BackoffPolicy.EXPONENTIAL, 10, TimeUnit.SECONDS)
+            .addTag(ConsumptionWorker.TAG)
+            .build()
+        workManager.enqueueUniqueWork("consume-$id", policy, request)
+    }
+
+    /**
+     * At app start: make sure every unconfirmed upload has a check scheduled,
+     * e.g. uploads from before this feature existed. KEEP leaves running checks alone.
+     */
+    suspend fun resumeConsumptionChecks() {
+        dao.awaitingConsumption().forEach { scheduleConsumptionCheck(it, ExistingWorkPolicy.KEEP) }
     }
 
     private fun workName(id: Long) = "upload-$id"

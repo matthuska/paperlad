@@ -7,6 +7,8 @@ plugins {
     // serialization compiler plugins on top.
     alias(libs.plugins.kotlin.compose)
     alias(libs.plugins.kotlin.serialization)
+    // JVM screenshots of Compose screens (`pixi run previews`), no emulator needed.
+    alias(libs.plugins.roborazzi)
 }
 
 // ---------------------------------------------------------------------------
@@ -97,6 +99,8 @@ android {
 
     testOptions {
         unitTests.isReturnDefaultValues = true
+        // Robolectric (used for screenshot tests) needs the merged resources.
+        unitTests.isIncludeAndroidResources = true
     }
 }
 
@@ -123,4 +127,16 @@ dependencies {
 
     testImplementation(libs.junit)
     testImplementation(libs.kotlinx.coroutines.test)
+    testImplementation(libs.androidx.test.ext.junit)
+    testImplementation(libs.robolectric)
+    testImplementation(libs.roborazzi)
+    testImplementation(libs.roborazzi.compose)
+    testImplementation(platform(libs.androidx.compose.bom))
+    testImplementation(libs.androidx.compose.ui.test.junit4)
+    debugImplementation(libs.androidx.compose.ui.test.manifest)
+}
+
+// Robolectric test JVMs are forked from Gradle; keep them small on low-RAM boxes.
+tasks.withType<Test>().configureEach {
+    maxHeapSize = "1g"
 }

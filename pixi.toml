@@ -6,6 +6,19 @@ platforms = ["linux-64"]
 
 [dependencies]
 openjdk = "17.*"
+# Shared libraries the Android emulator needs even when headless; only the
+# emulator sees them (scripts/emulator.sh), so builds are unaffected.
+xorg-libx11 = "*"
+libxcb = "*"
+xorg-libice = "*"
+xorg-libsm = "*"
+xorg-libxi = "*"
+libxkbfile = "*"
+libdrm = "*"
+nss = "*"
+nspr = "*"
+libpng = "*"
+pulseaudio-client = "*"
 
 [activation.env]
 # The Android SDK lives inside the project (git-ignored), installed by `pixi run setup`.

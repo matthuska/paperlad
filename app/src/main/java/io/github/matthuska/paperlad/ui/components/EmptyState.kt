@@ -18,13 +18,14 @@ import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 
-/** Centered illustration + headline + supporting text, for screens with no content yet. */
+/** Centered illustration + headline + supporting text (+ optional button), for screens with no content yet. */
 @Composable
 fun EmptyState(
     icon: ImageVector,
     title: String,
     body: String,
     modifier: Modifier = Modifier,
+    action: (@Composable () -> Unit)? = null,
 ) {
     Column(
         modifier = modifier
@@ -54,5 +55,6 @@ fun EmptyState(
             color = MaterialTheme.colorScheme.onSurfaceVariant,
             textAlign = TextAlign.Center,
         )
+        action?.invoke()
     }
 }

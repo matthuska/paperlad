@@ -1,6 +1,7 @@
 package io.github.matthuska.paperlad
 
 import android.app.Application
+import kotlinx.coroutines.launch
 
 /**
  * The Application object is created once per process, before any screen.
@@ -14,5 +15,7 @@ class PaperladApp : Application() {
     override fun onCreate() {
         super.onCreate()
         container = AppContainer(this)
+        container.notifications.createChannels()
+        container.applicationScope.launch { container.uploads.deleteOrphanedFiles() }
     }
 }

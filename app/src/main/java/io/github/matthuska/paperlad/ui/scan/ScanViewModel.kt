@@ -8,7 +8,7 @@ import io.github.matthuska.paperlad.data.api.PaperlessApi
 import io.github.matthuska.paperlad.data.api.Tag
 import io.github.matthuska.paperlad.data.settings.ServerConfig
 import io.github.matthuska.paperlad.data.settings.SettingsRepository
-import io.github.matthuska.paperlad.data.uploads.PendingScan
+import io.github.matthuska.paperlad.data.uploads.PendingUpload
 import io.github.matthuska.paperlad.data.uploads.Upload
 import io.github.matthuska.paperlad.data.uploads.UploadRepository
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -35,8 +35,8 @@ data class ScanUiState(
     val serverConfigured: Boolean = true,
     /** Base URL of the saved server, for links to consumed documents. */
     val serverUrl: HttpUrl? = null,
-    /** A finished scan waiting for its title; shows the dialog. */
-    val pendingScan: PendingScan? = null,
+    /** A finished scan or shared files waiting for confirmation; shows the dialog. */
+    val pending: PendingUpload? = null,
     val tags: TagsState = TagsState.Loading,
     /** One-off message for a snackbar; the UI calls [ScanViewModel.messageShown] after showing it. */
     val message: String? = null,
@@ -47,23 +47,23 @@ class ScanViewModel(
     private val settings: SettingsRepository,
     private val apiFor: (ServerConfig) -> PaperlessApi,
 ) : ViewModel() {
-    private val pendingScan = MutableStateFlow<PendingScan?>(null)
+    private val pending = MutableStateFlow<PendingUpload?>(null)
     private val tags = MutableStateFlow<TagsState>(TagsState.Loading)
     private val message = MutableStateFlow<String?>(null)
 
     val state: StateFlow<ScanUiState> = combine(
         uploads.recentUploads(),
         settings.serverConfig.map { it?.baseUrl },
-        pendingScan,
+        pending,
         tags,
         message,
-    ) { list, serverUrl, pending, tagsState, msg ->
+    ) { list, serverUrl, pendingUpload, tagsState, msg ->
         ScanUiState(
             loaded = true,
             uploads = list,
             serverConfigured = serverUrl != null,
             serverUrl = serverUrl,
-            pendingScan = pending,
+            pending = pendingUpload,
             tags = tagsState,
             message = msg,
         )
@@ -73,10 +73,37 @@ class ScanViewModel(
     fun onScanned(pdf: Uri, pageCount: Int) {
         viewModelScope.launch {
             try {
-                pendingScan.value = uploads.importScan(pdf, pageCount)
+                pending.value = uploads.importScan(pdf, pageCount)
                 loadTags()
             } catch (e: IOException) {
                 message.value = "Couldn't save the scan: ${e.message}"
+            }
+        }
+    }
+
+    /** Another app shared files with us: copy them now, then ask for title and tags. */
+    fun onShared(uris: List<Uri>) {
+        if (pending.value != null) {
+            message.value = "Finish the open upload, then share again"
+            return
+        }
+        viewModelScope.launch {
+            if (settings.currentServerConfig() == null) {
+                message.value = "Set up your Paperless server first, then share again"
+                return@launch
+            }
+            try {
+                val result = uploads.importShared(uris)
+                pending.value = result.pending
+                when {
+                    result.pending == null -> message.value =
+                        if (result.skipped == 1) "Paperless takes PDFs and images only" else "None of these are PDFs or images"
+                    result.skipped > 0 -> message.value =
+                        "Skipped ${result.skipped} ${if (result.skipped == 1) "file that isn't" else "files that aren't"} a PDF or image"
+                }
+                if (result.pending != null) loadTags()
+            } catch (e: IOException) {
+                message.value = "Couldn't read the shared file: ${e.message}"
             }
         }
     }
@@ -98,15 +125,15 @@ class ScanViewModel(
     }
 
     fun upload(title: String?, tagIds: List<Int>) {
-        val scan = pendingScan.value ?: return
-        pendingScan.value = null
-        viewModelScope.launch { uploads.enqueue(scan, title, tagIds) }
+        val toUpload = pending.value ?: return
+        pending.value = null
+        viewModelScope.launch { uploads.enqueue(toUpload, title, tagIds) }
     }
 
     fun discard() {
-        val scan = pendingScan.value ?: return
-        pendingScan.value = null
-        viewModelScope.launch { uploads.discard(scan) }
+        val toDiscard = pending.value ?: return
+        pending.value = null
+        viewModelScope.launch { uploads.discard(toDiscard) }
     }
 
     fun retry(id: Long) {

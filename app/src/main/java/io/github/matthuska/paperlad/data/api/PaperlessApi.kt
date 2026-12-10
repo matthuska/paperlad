@@ -9,6 +9,7 @@ import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.contentOrNull
 import kotlinx.serialization.json.jsonPrimitive
+import okhttp3.MediaType
 import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.MultipartBody
 import okhttp3.OkHttpClient
@@ -90,7 +91,7 @@ class PaperlessApi(
     suspend fun uploadDocument(file: File, title: String?, tagIds: List<Int> = emptyList()): ApiResult<String> {
         val body = MultipartBody.Builder()
             .setType(MultipartBody.FORM)
-            .addFormDataPart("document", file.name, file.asRequestBody(PDF))
+            .addFormDataPart("document", file.name, file.asRequestBody(mediaTypeFor(file.name)))
             .apply { if (!title.isNullOrBlank()) addFormDataPart("title", title.trim()) }
             // Paperless takes several tags as the same field repeated.
             .apply { tagIds.forEach { addFormDataPart("tags", it.toString()) } }
@@ -183,7 +184,16 @@ class PaperlessApi(
         }
 
     companion object {
-        private val PDF = "application/pdf".toMediaType()
+        /** Paperless checks the content itself; this just labels the part sensibly. */
+        fun mediaTypeFor(fileName: String): MediaType = when (fileName.substringAfterLast('.', "").lowercase()) {
+            "pdf" -> "application/pdf"
+            "jpg", "jpeg" -> "image/jpeg"
+            "png" -> "image/png"
+            "webp" -> "image/webp"
+            "tif", "tiff" -> "image/tiff"
+            "gif" -> "image/gif"
+            else -> "application/octet-stream"
+        }.toMediaType()
         private const val TAG_PAGE_SIZE = 250
         private const val MAX_TAG_PAGES = 40
         private val json = Json { ignoreUnknownKeys = true }

@@ -6,6 +6,7 @@ import androidx.navigation.compose.NavHost
 import androidx.navigation.compose.composable
 import androidx.navigation.compose.rememberNavController
 import io.github.matthuska.paperlad.AppContainer
+import io.github.matthuska.paperlad.quick.LaunchRequest
 import io.github.matthuska.paperlad.ui.scan.ScanRoute
 import io.github.matthuska.paperlad.ui.settings.SettingsRoute
 import kotlinx.serialization.Serializable
@@ -18,21 +19,21 @@ import kotlinx.serialization.Serializable
 @Composable
 fun PaperladNavHost(
     container: AppContainer,
-    scanRequested: Boolean = false,
-    onScanRequestHandled: () -> Unit = {},
+    request: LaunchRequest? = null,
+    onRequestHandled: () -> Unit = {},
 ) {
     val navController = rememberNavController()
-    // A quick-scan request always lands on the scan screen, even if Settings is open.
-    LaunchedEffect(scanRequested) {
-        if (scanRequested) navController.popBackStack(ScanRoute, inclusive = false)
+    // Quick scans and shares always land on the scan screen, even if Settings is open.
+    LaunchedEffect(request) {
+        if (request != null) navController.popBackStack(ScanRoute, inclusive = false)
     }
     NavHost(navController = navController, startDestination = ScanRoute) {
         composable<ScanRoute> {
             ScanRoute(
                 container,
                 onOpenSettings = { navController.navigate(SettingsRoute) },
-                scanRequested = scanRequested,
-                onScanRequestHandled = onScanRequestHandled,
+                request = request,
+                onRequestHandled = onRequestHandled,
             )
         }
         composable<SettingsRoute> {

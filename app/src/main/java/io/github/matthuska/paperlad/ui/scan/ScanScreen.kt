@@ -10,6 +10,7 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.outlined.Check
 import androidx.compose.material.icons.outlined.Search
+import androidx.compose.material.icons.outlined.UploadFile
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.FilterChipDefaults
 import androidx.compose.runtime.mutableStateOf
@@ -88,7 +89,8 @@ import androidx.lifecycle.viewmodel.initializer
 import androidx.lifecycle.viewmodel.viewModelFactory
 import io.github.matthuska.paperlad.AppContainer
 import io.github.matthuska.paperlad.R
-import io.github.matthuska.paperlad.data.uploads.PendingScan
+import io.github.matthuska.paperlad.data.uploads.PendingUpload
+import io.github.matthuska.paperlad.quick.LaunchRequest
 import io.github.matthuska.paperlad.data.uploads.Upload
 import io.github.matthuska.paperlad.data.uploads.UploadStatus
 import io.github.matthuska.paperlad.notifications.displayName
@@ -101,8 +103,8 @@ import io.github.matthuska.paperlad.ui.components.TooltipIconButton
 fun ScanRoute(
     container: AppContainer,
     onOpenSettings: () -> Unit,
-    scanRequested: Boolean = false,
-    onScanRequestHandled: () -> Unit = {},
+    request: LaunchRequest? = null,
+    onRequestHandled: () -> Unit = {},
 ) {
     val viewModel: ScanViewModel = viewModel(
         factory = viewModelFactory {
@@ -126,12 +128,15 @@ fun ScanRoute(
         if (needsPermission) notificationPermission.launch(Manifest.permission.POST_NOTIFICATIONS) else startScanner()
     }
 
-    // Launcher shortcut / Quick Settings tile: start the scanner as soon as we know
-    // a server is set up. Without one, the screen's "Open settings" prompt shows instead.
-    LaunchedEffect(scanRequested, state.loaded) {
-        if (scanRequested && state.loaded) {
-            onScanRequestHandled()
-            if (state.serverConfigured && state.pendingScan == null) onScan()
+    // Requests from outside the app, once the screen knows whether a server is set up.
+    LaunchedEffect(request, state.loaded) {
+        if (request == null || !state.loaded) return@LaunchedEffect
+        onRequestHandled()
+        when (request) {
+            // Launcher shortcut / Quick Settings tile. Without a server, the screen's
+            // "Open settings" prompt shows instead.
+            LaunchRequest.Scan -> if (state.serverConfigured && state.pending == null) onScan()
+            is LaunchRequest.Share -> viewModel.onShared(request.uris)
         }
     }
 
@@ -250,8 +255,8 @@ fun ScanScreen(
         }
     }
 
-    state.pendingScan?.let { scan ->
-        TitleDialog(scan = scan, tags = state.tags, onUpload = onUpload, onRetryTags = onRetryTags, onDiscard = onDiscard)
+    state.pending?.let { pending ->
+        UploadDialog(pending = pending, tags = state.tags, onUpload = onUpload, onRetryTags = onRetryTags, onDiscard = onDiscard)
     }
 }
 
@@ -317,31 +322,37 @@ private fun UploadItem(
 }
 
 private fun statusLine(upload: Upload): String {
-    val pages = if (upload.pageCount == 1) "1 page" else "${upload.pageCount} pages"
+    // Shared files have no page count (0): leave it out.
+    val pages = when (upload.pageCount) {
+        0 -> ""
+        1 -> " · 1 page"
+        else -> " · ${upload.pageCount} pages"
+    }
     val time = DateUtils.getRelativeTimeSpanString(
         upload.createdAt,
         System.currentTimeMillis(),
         DateUtils.MINUTE_IN_MILLIS,
     )
     return when (upload.status) {
-        UploadStatus.QUEUED -> upload.error?.let { "Will retry: $it" } ?: "Waiting to upload · $pages"
-        UploadStatus.UPLOADING -> "Uploading · $pages"
+        UploadStatus.QUEUED -> upload.error?.let { "Will retry: $it" } ?: "Waiting to upload$pages"
+        UploadStatus.UPLOADING -> "Uploading$pages"
         // While error is null the consumption check is still running.
-        UploadStatus.UPLOADED -> if (upload.error == null) "Uploaded, Paperless is processing it · $pages" else "Uploaded · $pages · $time"
+        UploadStatus.UPLOADED -> if (upload.error == null) "Uploaded, Paperless is processing it$pages" else "Uploaded$pages · $time"
         UploadStatus.FAILED -> upload.error ?: "Upload failed"
-        UploadStatus.CONSUMED -> "In Paperless · $pages · $time"
+        UploadStatus.CONSUMED -> "In Paperless$pages · $time"
         UploadStatus.REJECTED -> upload.error ?: "Paperless couldn't process it"
     }
 }
 
 /**
- * Shown after each scan. M3 dialog: icon, headline, an optional title, tag
- * filter chips (M3's multi-select component), a confirming and a dismissing
- * text button. Tapping outside doesn't discard the scan by accident; Back does.
+ * Shown after each scan or share. M3 dialog: icon, headline, an optional
+ * title (single file only), tag filter chips (M3's multi-select component),
+ * a confirming and a dismissing text button. Tapping outside doesn't discard
+ * the files by accident; Back does.
  */
 @Composable
-private fun TitleDialog(
-    scan: PendingScan,
+private fun UploadDialog(
+    pending: PendingUpload,
     tags: TagsState,
     onUpload: (String?, List<Int>) -> Unit,
     onRetryTags: () -> Unit,
@@ -354,15 +365,34 @@ private fun TitleDialog(
     AlertDialog(
         onDismissRequest = onDiscard,
         properties = DialogProperties(dismissOnClickOutside = false),
-        icon = { Icon(Icons.Outlined.DocumentScanner, contentDescription = null) },
-        title = { Text("Upload scan") },
+        icon = {
+            Icon(if (pending.isScan) Icons.Outlined.DocumentScanner else Icons.Outlined.UploadFile, contentDescription = null)
+        },
+        title = {
+            Text(
+                when {
+                    pending.isScan -> "Upload scan"
+                    pending.files.size == 1 -> "Upload file"
+                    else -> "Upload ${pending.files.size} files"
+                },
+            )
+        },
         text = {
             Column(
                 modifier = Modifier.verticalScroll(rememberScrollState()),
                 verticalArrangement = Arrangement.spacedBy(12.dp),
             ) {
-                Text(if (scan.pageCount == 1) "1 page scanned." else "${scan.pageCount} pages scanned.")
-                OutlinedTextField(
+                Text(
+                    when {
+                        pending.pageCount == 1 -> "1 page scanned."
+                        pending.isScan -> "${pending.pageCount} pages scanned."
+                        else -> pending.files.joinToString("\n") { it.name }
+                    },
+                    maxLines = 6,
+                    overflow = TextOverflow.Ellipsis,
+                )
+                // Several files keep their own names, so only a single file gets a title.
+                if (pending.files.size == 1) OutlinedTextField(
                     state = title,
                     label = { Text("Title (optional)") },
                     supportingText = { Text("Leave empty to let Paperless name it") },

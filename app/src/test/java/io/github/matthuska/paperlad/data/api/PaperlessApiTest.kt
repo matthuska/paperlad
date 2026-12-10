@@ -129,6 +129,22 @@ class PaperlessApiTest {
         assertEquals(listOf("3", "14"), tagValues)
     }
 
+    @Test fun `upload labels a shared image by its extension`() = runTest {
+        server.enqueue(response(200, "\"abc\""))
+        val photo = tmp.newFile("Receipt.jpg").apply { writeBytes(byteArrayOf(0xFF.toByte(), 0xD8.toByte())) }
+        api().uploadDocument(photo, title = null)
+        val body = server.takeRequest().body!!.utf8()
+        assertTrue(body.contains("""filename="Receipt.jpg""""))
+        assertTrue(body.contains("Content-Type: image/jpeg"))
+    }
+
+    @Test fun `mediaTypeFor covers Paperless's image types`() {
+        assertEquals("application/pdf", PaperlessApi.mediaTypeFor("a.PDF").toString())
+        assertEquals("image/png", PaperlessApi.mediaTypeFor("a.png").toString())
+        assertEquals("image/tiff", PaperlessApi.mediaTypeFor("a.tif").toString())
+        assertEquals("application/octet-stream", PaperlessApi.mediaTypeFor("a").toString())
+    }
+
     // --- getTags ----------------------------------------------------------
 
     @Test fun `getTags walks all pages by number`() = runTest {

@@ -2,6 +2,7 @@ package io.github.matthuska.paperlad.data.uploads
 
 import android.content.Context
 import android.net.Uri
+import android.provider.OpenableColumns
 import androidx.work.BackoffPolicy
 import androidx.work.Constraints
 import androidx.work.ExistingWorkPolicy
@@ -23,8 +24,20 @@ import java.util.Locale
 import java.util.UUID
 import java.util.concurrent.TimeUnit
 
-/** A scanned PDF copied into app-private storage, waiting for the user to confirm. */
-data class PendingScan(val file: File, val pageCount: Int)
+/**
+ * Files copied into app-private storage, waiting for the user to confirm:
+ * one PDF from the scanner, or what another app shared.
+ */
+data class PendingUpload(
+    val files: List<File>,
+    /** Pages in a scan; 0 for shared files, whose page count we don't know. */
+    val pageCount: Int = 0,
+) {
+    val isScan: Boolean get() = pageCount > 0
+}
+
+/** Result of taking in shared files: what can be uploaded, and how many weren't PDFs or images. */
+data class SharedImport(val pending: PendingUpload?, val skipped: Int)
 
 /**
  * Owns the upload queue: the pending PDFs on disk, their rows in the
@@ -44,30 +57,76 @@ class UploadRepository(
      * Copies the scanner's PDF out of its temporary location. The name becomes
      * Paperless's default title when the user doesn't give one.
      */
-    suspend fun importScan(source: Uri, pageCount: Int): PendingScan = withContext(Dispatchers.IO) {
-        val stamp = SimpleDateFormat("yyyy-MM-dd HH-mm-ss", Locale.ROOT).format(Date())
-        val file = File(pendingDir, "Scan $stamp ${UUID.randomUUID().toString().take(4)}.pdf")
-        val input = context.contentResolver.openInputStream(source) ?: throw IOException("Cannot read $source")
-        input.use { from -> file.outputStream().use { to -> from.copyTo(to) } }
-        PendingScan(file, pageCount)
+    suspend fun importScan(source: Uri, pageCount: Int): PendingUpload = withContext(Dispatchers.IO) {
+        val file = File(pendingDir, "Scan ${timestamp()} ${UUID.randomUUID().toString().take(4)}.pdf")
+        copy(source, file)
+        PendingUpload(listOf(file), pageCount)
     }
 
-    suspend fun discard(scan: PendingScan) = withContext(Dispatchers.IO) { scan.file.delete() }
+    /**
+     * Copies files shared from another app right away: the permission to read
+     * them only lasts while our activity is open. Skips anything Paperless
+     * wouldn't take. Throws [IOException] if a supported file can't be read.
+     */
+    suspend fun importShared(sources: List<Uri>): SharedImport = withContext(Dispatchers.IO) {
+        val resolver = context.contentResolver
+        val files = mutableListOf<File>()
+        try {
+            for (uri in sources) {
+                val name = displayName(uri)
+                val extension = SharedFiles.extensionFor(resolver.getType(uri), name) ?: continue
+                val file = SharedFiles.targetFile(pendingDir, name, extension, fallbackName = "Shared ${timestamp()}")
+                copy(uri, file)
+                files += file
+            }
+        } catch (e: IOException) {
+            files.forEach { it.delete() }
+            throw e
+        } catch (e: SecurityException) {
+            files.forEach { it.delete() }
+            throw IOException("No permission to read the shared file", e)
+        }
+        SharedImport(files.takeIf { it.isNotEmpty() }?.let { PendingUpload(it) }, skipped = sources.size - files.size)
+    }
 
-    /** Records the upload and hands it to WorkManager. Returns the upload's id. */
-    suspend fun enqueue(scan: PendingScan, title: String?, tagIds: List<Int> = emptyList()): Long {
-        val id = dao.insert(
-            Upload(
-                fileName = scan.file.name,
-                title = title?.trim()?.ifBlank { null },
-                pageCount = scan.pageCount,
-                createdAt = System.currentTimeMillis(),
-                tagIds = tagIds,
-            ),
-        )
-        schedule(id, ExistingWorkPolicy.KEEP)
+    private fun copy(source: Uri, target: File) {
+        val input = context.contentResolver.openInputStream(source) ?: throw IOException("Cannot read $source")
+        try {
+            input.use { from -> target.outputStream().use { to -> from.copyTo(to) } }
+        } catch (e: IOException) {
+            target.delete()
+            throw e
+        }
+    }
+
+    private fun displayName(uri: Uri): String? =
+        context.contentResolver.query(uri, arrayOf(OpenableColumns.DISPLAY_NAME), null, null, null)?.use { cursor ->
+            if (cursor.moveToFirst() && !cursor.isNull(0)) cursor.getString(0) else null
+        } ?: uri.lastPathSegment
+
+    private fun timestamp() = SimpleDateFormat("yyyy-MM-dd HH-mm-ss", Locale.ROOT).format(Date())
+
+    suspend fun discard(pending: PendingUpload) = withContext(Dispatchers.IO) { pending.files.forEach { it.delete() } }
+
+    /**
+     * Records one upload per file and hands them to WorkManager. The title only
+     * applies to a single file; several files keep their own names. Returns the ids.
+     */
+    suspend fun enqueue(pending: PendingUpload, title: String?, tagIds: List<Int> = emptyList()): List<Long> {
+        val now = System.currentTimeMillis()
+        val ids = pending.files.map { file ->
+            dao.insert(
+                Upload(
+                    fileName = file.name,
+                    title = if (pending.files.size == 1) title?.trim()?.ifBlank { null } else null,
+                    pageCount = pending.pageCount,
+                    createdAt = now,
+                    tagIds = tagIds,
+                ),
+            ).also { schedule(it, ExistingWorkPolicy.KEEP) }
+        }
         dao.pruneUploaded(keep = RECENT_LIMIT)
-        return id
+        return ids
     }
 
     /** Sends a failed upload again, starting a fresh round of attempts. */

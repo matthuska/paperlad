@@ -13,7 +13,7 @@ import org.robolectric.Robolectric
 import org.robolectric.shadows.ShadowLooper
 import java.io.File
 import io.github.matthuska.paperlad.AppInfo
-import io.github.matthuska.paperlad.data.uploads.PendingScan
+import io.github.matthuska.paperlad.data.uploads.PendingUpload
 import io.github.matthuska.paperlad.data.uploads.Upload
 import io.github.matthuska.paperlad.data.uploads.UploadStatus
 import io.github.matthuska.paperlad.ui.scan.ScanScreen
@@ -63,6 +63,7 @@ class ScreenPreviewTest {
         Upload(4, "Scan c.pdf", "Insurance letter", 4, now - 40 * minute, UploadStatus.FAILED, error = "HTTP 400: document: File type application/octet-stream not supported", attempts = 1),
         Upload(8, "Scan f.pdf", "Dentist invoice", 1, now - 30 * minute, UploadStatus.REJECTED, taskId = "t", error = "Not consuming Scan f.pdf: It is a duplicate of Dentist invoice (#214)"),
         Upload(7, "Scan g.pdf", "Car service", 2, now - 35 * minute, UploadStatus.UPLOADED, taskId = "t", attempts = 1),
+        Upload(9, "Rental contract.pdf", null, 0, now - 2 * 60 * minute, UploadStatus.CONSUMED, taskId = "t", attempts = 1, documentId = 213),
         Upload(3, "Scan d.pdf", "Tax assessment 2025", 3, now - 3 * 60 * minute, UploadStatus.CONSUMED, taskId = "t", attempts = 1, documentId = 212),
         Upload(2, "Scan e.pdf", "Pharmacy receipt", 1, now - 26 * 60 * minute, UploadStatus.UPLOADED, taskId = "t", attempts = 1),
     )
@@ -89,16 +90,23 @@ class ScreenPreviewTest {
 
     /** Dialogs open their own window, so this one is captured from the whole screen. */
     @OptIn(ExperimentalRoborazziApi::class)
-    @Test fun titleDialog() {
-        val scan = PendingScan(File("Scan.pdf"), pageCount = 3)
+    @Test fun titleDialog() = captureDialog("scan-title-dialog", PendingUpload(listOf(File("Scan.pdf")), pageCount = 3))
+
+    @Test fun shareDialog() = captureDialog(
+        "share-dialog",
+        PendingUpload(listOf(File("Rental contract.pdf"), File("IMG_20261209_1412.jpg"), File("Meter reading.png"))),
+    )
+
+    @OptIn(ExperimentalRoborazziApi::class)
+    private fun captureDialog(name: String, pending: PendingUpload) {
         val activity = Robolectric.buildActivity(ComponentActivity::class.java).setup().get()
         activity.setContent {
             PaperladTheme(darkTheme = false, dynamicColor = false) {
-                Scan(ScanUiState(loaded = true, uploads = uploads, pendingScan = scan, tags = TagsState.Loaded(sampleTags)))
+                Scan(ScanUiState(loaded = true, uploads = uploads, pending = pending, tags = TagsState.Loaded(sampleTags)))
             }
         }
         ShadowLooper.idleMainLooper()
-        captureScreenRoboImage("build/outputs/roborazzi/scan-title-dialog-light.png")
+        captureScreenRoboImage("build/outputs/roborazzi/$name-light.png")
     }
     private val connected = SettingsUiState(
         connection = ConnectionState.Connected(ServerInfo(apiVersion = 10, serverVersion = "2.20.1")),

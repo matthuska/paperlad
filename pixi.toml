@@ -1,0 +1,28 @@
+[workspace]
+name = "paperlad"
+description = "Android client for Paperless-ngx — local dev environment"
+channels = ["conda-forge"]
+platforms = ["linux-64"]
+
+[dependencies]
+openjdk = "17.*"
+
+[activation.env]
+# The Android SDK lives inside the project (git-ignored), installed by `pixi run setup`.
+ANDROID_HOME = "$PIXI_PROJECT_ROOT/.devenv/android-sdk"
+ANDROID_SDK_ROOT = "$PIXI_PROJECT_ROOT/.devenv/android-sdk"
+ANDROID_USER_HOME = "$PIXI_PROJECT_ROOT/.devenv/android-user"
+# avdmanager and the emulator disagree on defaults; pin the AVD folder for both.
+ANDROID_AVD_HOME = "$PIXI_PROJECT_ROOT/.devenv/android-user/avd"
+PATH = "$PIXI_PROJECT_ROOT/.devenv/android-sdk/platform-tools:$PIXI_PROJECT_ROOT/.devenv/android-sdk/emulator:$PIXI_PROJECT_ROOT/.devenv/android-sdk/cmdline-tools/latest/bin:$PATH"
+
+[tasks]
+setup = { cmd = "bash scripts/setup-sdk.sh", description = "Install the Android SDK into .devenv/" }
+build = { cmd = "./gradlew assembleDebug", description = "Build the debug APK" }
+test = { cmd = "./gradlew testDebugUnitTest", description = "Run unit tests" }
+release = { cmd = "./gradlew assembleRelease", description = "Build the release APK (debug-signed without a keystore)" }
+emulator = { cmd = "bash scripts/emulator.sh", description = "Start the API 35 Play Store emulator (creates it on first run)" }
+install = { cmd = "./gradlew installDebug && adb shell am start -n io.github.matthuska.paperlad.debug/io.github.matthuska.paperlad.MainActivity", description = "Install and launch the debug build on the running emulator/device" }
+previews = { cmd = "bash scripts/previews.sh", description = "Render the screens on the JVM (no emulator) into app/build/outputs/roborazzi/" }
+screenshot = { cmd = "bash scripts/screenshot.sh", description = "Save a screenshot of the emulator/device to screenshots/" }
+clean = { cmd = "./gradlew clean", description = "Remove build outputs" }

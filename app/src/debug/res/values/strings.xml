@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- Debug builds (applicationId …paperlad.debug) get their own label. -->
+    <string name="app_name">paperlad dev</string>
+</resources>

@@ -1,0 +1,22 @@
+# Gradle / Android build outputs
+.gradle/
+.kotlin/
+build/
+local.properties
+*.apk
+*.aab
+
+# Local dev environment (pixi env, Android SDK, emulator)
+.pixi/
+.devenv/
+screenshots/
+
+# Signing material must never be committed
+*.jks
+*.keystore
+keystore.properties
+
+# IDE
+.idea/
+*.iml
+.DS_Store

@@ -1,0 +1,18 @@
+package io.github.matthuska.paperlad
+
+import android.app.Application
+
+/**
+ * The Application object is created once per process, before any screen.
+ * It owns the [AppContainer], so every screen and background worker shares
+ * the same settings store and API client.
+ */
+class PaperladApp : Application() {
+    lateinit var container: AppContainer
+        private set
+
+    override fun onCreate() {
+        super.onCreate()
+        container = AppContainer(this)
+    }
+}

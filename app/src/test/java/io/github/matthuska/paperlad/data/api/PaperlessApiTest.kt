@@ -1,0 +1,138 @@
+package io.github.matthuska.paperlad.data.api
+
+import io.github.matthuska.paperlad.data.settings.ServerConfig
+import kotlinx.coroutines.test.runTest
+import mockwebserver3.MockResponse
+import mockwebserver3.MockWebServer
+import okhttp3.OkHttpClient
+import org.junit.After
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
+import org.junit.Before
+import org.junit.Rule
+import org.junit.Test
+import org.junit.rules.TemporaryFolder
+import java.util.concurrent.TimeUnit
+
+class PaperlessApiTest {
+    @get:Rule val tmp = TemporaryFolder()
+
+    private lateinit var server: MockWebServer
+    private val http = OkHttpClient.Builder().readTimeout(5, TimeUnit.SECONDS).build()
+
+    @Before fun setUp() {
+        server = MockWebServer()
+        server.start()
+    }
+
+    @After fun tearDown() = server.close()
+
+    private fun api(token: String = "secret-token", prefix: String = "/") =
+        PaperlessApi(http, ServerConfig(server.url(prefix), token))
+
+    private fun response(code: Int, body: String = "", vararg headers: Pair<String, String>) =
+        MockResponse.Builder().code(code).body(body).apply { headers.forEach { (k, v) -> addHeader(k, v) } }.build()
+
+    private fun pdf() = tmp.newFile("scan.pdf").apply { writeBytes("%PDF-1.7 test".toByteArray()) }
+
+    // --- testConnection ---------------------------------------------------
+
+    @Test fun `testConnection sends token and reads version headers`() = runTest {
+        server.enqueue(response(200, """{"documents":"…"}""", "X-Api-Version" to "10", "X-Version" to "2.20.1"))
+
+        val result = api().testConnection()
+
+        assertEquals(ApiResult.Success(ServerInfo(10, "2.20.1")), result)
+        val request = server.takeRequest()
+        assertEquals("GET", request.method)
+        assertEquals("/api/", request.url.encodedPath)
+        assertEquals("Token secret-token", request.headers["Authorization"])
+    }
+
+    @Test fun `testConnection respects a path prefix`() = runTest {
+        server.enqueue(response(200, "{}", "X-Api-Version" to "9"))
+        api(prefix = "/paperless/").testConnection()
+        assertEquals("/paperless/api/", server.takeRequest().url.encodedPath)
+    }
+
+    @Test fun `testConnection maps 401 to Unauthorized`() = runTest {
+        server.enqueue(response(401, """{"detail":"Invalid token."}"""))
+        assertEquals(ApiResult.Failure(ApiError.Unauthorized(401)), api().testConnection())
+    }
+
+    @Test fun `testConnection rejects a server that isn't Paperless`() = runTest {
+        server.enqueue(response(200, "<html>router login</html>"))
+        val error = (api().testConnection() as ApiResult.Failure).error
+        assertTrue(error is ApiError.InvalidResponse)
+    }
+
+    @Test fun `unreachable server is a transient network error`() = runTest {
+        val url = server.url("/")
+        server.close()
+        val result = PaperlessApi(http, ServerConfig(url, "t")).testConnection()
+        val error = (result as ApiResult.Failure).error
+        assertTrue(error is ApiError.Network)
+        assertTrue(error.isTransient)
+    }
+
+    // --- uploadDocument ---------------------------------------------------
+
+    @Test fun `upload posts multipart document and title and returns task id`() = runTest {
+        server.enqueue(response(200, "\"0f8fad5b-d9cb-469f-a165-70867728950e\""))
+
+        val result = api().uploadDocument(pdf(), title = "  Gas bill  ")
+
+        assertEquals(ApiResult.Success("0f8fad5b-d9cb-469f-a165-70867728950e"), result)
+        val request = server.takeRequest()
+        assertEquals("POST", request.method)
+        assertEquals("/api/documents/post_document/", request.url.encodedPath)
+        assertEquals("Token secret-token", request.headers["Authorization"])
+        assertTrue(request.headers["Content-Type"]!!.startsWith("multipart/form-data"))
+        val body = request.body!!.utf8()
+        assertTrue(body.contains("""name="document"; filename="scan.pdf""""))
+        assertTrue(body.contains("Content-Type: application/pdf"))
+        assertTrue(body.contains("%PDF-1.7 test"))
+        // The title part, trimmed: headers, blank line, value.
+        assertTrue(Regex("""name="title"\r\n(?:[^\r\n]+\r\n)*\r\nGas bill\r\n""").containsMatchIn(body))
+    }
+
+    @Test fun `upload omits blank title`() = runTest {
+        server.enqueue(response(200, "\"abc\""))
+        api().uploadDocument(pdf(), title = " ")
+        assertTrue(!server.takeRequest().body!!.utf8().contains("name=\"title\""))
+    }
+
+    @Test fun `upload 400 is permanent and carries the server's reason`() = runTest {
+        server.enqueue(response(400, """{"document":["File type text/plain not supported"]}"""))
+        val error = (api().uploadDocument(pdf(), null) as ApiResult.Failure).error
+        assertEquals(ApiError.Http(400, "document: File type text/plain not supported"), error)
+        assertTrue(!error.isTransient)
+    }
+
+    @Test fun `upload 503 is transient`() = runTest {
+        server.enqueue(response(503, "Service Unavailable"))
+        val error = (api().uploadDocument(pdf(), null) as ApiResult.Failure).error
+        assertEquals(ApiError.Http(503, "Service Unavailable"), error)
+        assertTrue(error.isTransient)
+    }
+
+    @Test fun `upload 403 maps to Unauthorized`() = runTest {
+        server.enqueue(response(403, """{"detail":"You do not have permission to perform this action."}"""))
+        assertEquals(ApiResult.Failure(ApiError.Unauthorized(403)), api().uploadDocument(pdf(), null))
+    }
+
+    // --- parsing helpers --------------------------------------------------
+
+    @Test fun `parseTaskId accepts bare string and object forms`() {
+        assertEquals("abc", PaperlessApi.parseTaskId("\"abc\""))
+        assertEquals("abc", PaperlessApi.parseTaskId("""{"task_id":"abc"}"""))
+        assertEquals(null, PaperlessApi.parseTaskId("not json"))
+        assertEquals(null, PaperlessApi.parseTaskId("\"\""))
+    }
+
+    @Test fun `errorDetail flattens DRF errors`() {
+        assertEquals("Invalid token.", PaperlessApi.errorDetail("""{"detail":"Invalid token."}"""))
+        assertEquals("title: too long; tags: bad id", PaperlessApi.errorDetail("""{"title":["too long"],"tags":["bad id"]}"""))
+        assertEquals(null, PaperlessApi.errorDetail(""))
+    }
+}

@@ -6,7 +6,7 @@ import androidx.navigation.compose.composable
 import androidx.navigation.compose.rememberNavController
 import io.github.matthuska.paperlad.AppContainer
 import io.github.matthuska.paperlad.ui.scan.ScanScreen
-import io.github.matthuska.paperlad.ui.settings.SettingsScreen
+import io.github.matthuska.paperlad.ui.settings.SettingsRoute
 import kotlinx.serialization.Serializable
 
 // Type-safe routes: each destination is a @Serializable object (or class, when
@@ -22,10 +22,7 @@ fun PaperladNavHost(container: AppContainer) {
             ScanScreen(onOpenSettings = { navController.navigate(SettingsRoute) })
         }
         composable<SettingsRoute> {
-            SettingsScreen(
-                appInfo = container.appInfo,
-                onBack = { navController.popBackStack() },
-            )
+            SettingsRoute(container, onBack = { navController.popBackStack() })
         }
     }
 }

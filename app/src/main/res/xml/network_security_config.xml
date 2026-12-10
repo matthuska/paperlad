@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+    HTTPS everywhere, except plain HTTP to Tailscale MagicDNS names (*.ts.net).
+    Tailscale already encrypts that traffic (WireGuard), and Paperless on the
+    home server is served over HTTP. Enter the server by its full MagicDNS name,
+    e.g. http://paperless.tail1234.ts.net:8000 - a 100.x IP will be refused.
+-->
+<network-security-config>
+    <base-config cleartextTrafficPermitted="false" />
+    <domain-config cleartextTrafficPermitted="true">
+        <domain includeSubdomains="true">ts.net</domain>
+    </domain-config>
+</network-security-config>

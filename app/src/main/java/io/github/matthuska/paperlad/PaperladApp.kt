@@ -1,6 +1,7 @@
 package io.github.matthuska.paperlad
 
 import android.app.Application
+import io.github.matthuska.paperlad.quick.QuickScan
 import kotlinx.coroutines.launch
 
 /**
@@ -16,6 +17,7 @@ class PaperladApp : Application() {
         super.onCreate()
         container = AppContainer(this)
         container.notifications.createChannels()
+        QuickScan.publishShortcut(this)
         container.applicationScope.launch {
             container.uploads.deleteOrphanedFiles()
             container.uploads.resumeConsumptionChecks()

@@ -1,0 +1,19 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- The tile glyph, scaled into the middle of an adaptive icon (108dp canvas, ~48dp glyph). -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp"
+    android:height="108dp"
+    android:viewportWidth="108"
+    android:viewportHeight="108">
+    <group
+        android:scaleX="2"
+        android:scaleY="2"
+        android:translateX="30"
+        android:translateY="30">
+        <path
+            android:pathData="M3,8V4.5A1.5,1.5 0,0 1,4.5 3H8 M16,3h3.5A1.5,1.5 0,0 1,21 4.5V8 M21,16v3.5A1.5,1.5 0,0 1,19.5 21H16 M8,21H4.5A1.5,1.5 0,0 1,3 19.5V16 M8,9h8 M8,12h8 M8,15h5"
+            android:strokeWidth="1.75"
+            android:strokeColor="#FFFFFFFF"
+            android:strokeLineCap="round" />
+    </group>
+</vector>

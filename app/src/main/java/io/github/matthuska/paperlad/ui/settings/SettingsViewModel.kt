@@ -97,6 +97,8 @@ class SettingsViewModel(
 
     fun messageShown() = _state.update { it.copy(message = null) }
 
+    fun showMessage(text: String) = _state.update { it.copy(message = text) }
+
     private fun onFieldsChanged(url: String, token: String) {
         // A test result stays valid while the fields still mean the same server
         // (e.g. after Save rewrites the URL into its normalised form).

@@ -5,8 +5,19 @@ import androidx.compose.runtime.Composable
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import com.github.takahirom.roborazzi.RobolectricDeviceQualifiers
 import com.github.takahirom.roborazzi.captureRoboImage
+import com.github.takahirom.roborazzi.captureScreenRoboImage
+import com.github.takahirom.roborazzi.ExperimentalRoborazziApi
+import androidx.activity.ComponentActivity
+import androidx.activity.compose.setContent
+import org.robolectric.Robolectric
+import org.robolectric.shadows.ShadowLooper
+import java.io.File
 import io.github.matthuska.paperlad.AppInfo
+import io.github.matthuska.paperlad.data.uploads.PendingScan
+import io.github.matthuska.paperlad.data.uploads.Upload
+import io.github.matthuska.paperlad.data.uploads.UploadStatus
 import io.github.matthuska.paperlad.ui.scan.ScanScreen
+import io.github.matthuska.paperlad.ui.scan.ScanUiState
 import io.github.matthuska.paperlad.data.api.ServerInfo
 import io.github.matthuska.paperlad.ui.settings.ConnectionState
 import io.github.matthuska.paperlad.ui.settings.SettingsScreen
@@ -35,8 +46,46 @@ class ScreenPreviewTest {
         }
     }
 
-    @Test fun scanLight() = capture("scan", dark = false) { ScanScreen(onOpenSettings = {}) }
-    @Test fun scanDark() = capture("scan", dark = true) { ScanScreen(onOpenSettings = {}) }
+    private val now = System.currentTimeMillis()
+    private val minute = 60_000L
+    // No UPLOADING row: its indeterminate spinner animates forever, and
+    // Robolectric would wait for the UI to go idle, hanging the test.
+    private val uploads = listOf(
+        Upload(5, "Scan 2026-12-10 09-12-01 ab12.pdf", null, 1, now - 3 * minute, UploadStatus.QUEUED, error = "Failed to connect to paperless.tail1234.ts.net/100.101.1.2:8000", attempts = 2),
+        Upload(4, "Scan c.pdf", "Insurance letter", 4, now - 40 * minute, UploadStatus.FAILED, error = "HTTP 400: document: File type application/octet-stream not supported", attempts = 1),
+        Upload(3, "Scan d.pdf", "Tax assessment 2025", 3, now - 3 * 60 * minute, UploadStatus.UPLOADED, taskId = "t", attempts = 1),
+        Upload(2, "Scan e.pdf", "Pharmacy receipt", 1, now - 26 * 60 * minute, UploadStatus.UPLOADED, taskId = "t", attempts = 1),
+    )
+
+    @Composable
+    private fun Scan(state: ScanUiState) = ScanScreen(
+        state = state,
+        onScan = {},
+        onOpenSettings = {},
+        onUpload = {},
+        onDiscard = {},
+        onRetry = {},
+        onRemove = {},
+        onMessageShown = {},
+    )
+
+    @Test fun scanLight() = capture("scan", dark = false) { Scan(ScanUiState(loaded = true)) }
+    @Test fun scanDark() = capture("scan", dark = true) { Scan(ScanUiState(loaded = true)) }
+    @Test fun scanNotConfigured() = capture("scan-not-configured", dark = false) { Scan(ScanUiState(loaded = true, serverConfigured = false)) }
+    @Test fun scanListLight() = capture("scan-list", dark = false) { Scan(ScanUiState(loaded = true, uploads = uploads)) }
+    @Test fun scanListDark() = capture("scan-list", dark = true) { Scan(ScanUiState(loaded = true, uploads = uploads)) }
+
+    /** Dialogs open their own window, so this one is captured from the whole screen. */
+    @OptIn(ExperimentalRoborazziApi::class)
+    @Test fun titleDialog() {
+        val scan = PendingScan(File("Scan.pdf"), pageCount = 3)
+        val activity = Robolectric.buildActivity(ComponentActivity::class.java).setup().get()
+        activity.setContent {
+            PaperladTheme(darkTheme = false, dynamicColor = false) { Scan(ScanUiState(loaded = true, uploads = uploads, pendingScan = scan)) }
+        }
+        ShadowLooper.idleMainLooper()
+        captureScreenRoboImage("build/outputs/roborazzi/scan-title-dialog-light.png")
+    }
     private val connected = SettingsUiState(
         connection = ConnectionState.Connected(ServerInfo(apiVersion = 10, serverVersion = "2.20.1")),
         hasUnsavedChanges = true,

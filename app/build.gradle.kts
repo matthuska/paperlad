@@ -7,6 +7,9 @@ plugins {
     // serialization compiler plugins on top.
     alias(libs.plugins.kotlin.compose)
     alias(libs.plugins.kotlin.serialization)
+    // Room generates its database code at compile time with KSP.
+    alias(libs.plugins.ksp)
+    alias(libs.plugins.room)
     // JVM screenshots of Compose screens (`pixi run previews`), no emulator needed.
     alias(libs.plugins.roborazzi)
 }
@@ -108,6 +111,11 @@ kotlin {
     jvmToolchain(17)
 }
 
+room {
+    // Exported schemas are committed, so future migrations can be tested against them.
+    schemaDirectory("$projectDir/schemas")
+}
+
 dependencies {
     implementation(libs.androidx.core.ktx)
     implementation(libs.androidx.activity.compose)
@@ -127,10 +135,16 @@ dependencies {
     implementation(libs.androidx.datastore.preferences)
     implementation(libs.okhttp)
     implementation(libs.okhttp.coroutines)
+    implementation(libs.androidx.work.runtime.ktx)
+    implementation(libs.androidx.room.runtime)
+    implementation(libs.androidx.room.ktx)
+    ksp(libs.androidx.room.compiler)
+    implementation(libs.mlkit.document.scanner)
 
     testImplementation(libs.junit)
     testImplementation(libs.kotlinx.coroutines.test)
     testImplementation(libs.okhttp.mockwebserver)
+    testImplementation(libs.androidx.work.testing)
     testImplementation(libs.androidx.test.ext.junit)
     testImplementation(libs.robolectric)
     testImplementation(libs.roborazzi)
@@ -142,5 +156,5 @@ dependencies {
 
 // Robolectric test JVMs are forked from Gradle; keep them small on low-RAM boxes.
 tasks.withType<Test>().configureEach {
-    maxHeapSize = "1g"
+    maxHeapSize = "768m"
 }

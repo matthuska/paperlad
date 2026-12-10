@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Status bar icon: Android only uses the alpha channel, so it's a plain white sheet with an arrow cut out. -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="24dp"
+    android:height="24dp"
+    android:viewportWidth="24"
+    android:viewportHeight="24">
+    <path
+        android:fillColor="#FFFFFFFF"
+        android:fillType="evenOdd"
+        android:pathData="M6,2 L14,2 L20,8 L20,22 L4,22 L4,2 Z M12,9 L8,13 L11,13 L11,18 L13,18 L13,13 L16,13 Z" />
+</vector>

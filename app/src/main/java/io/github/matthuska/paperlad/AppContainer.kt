@@ -1,9 +1,16 @@
 package io.github.matthuska.paperlad
 
 import android.content.Context
+import androidx.work.WorkManager
 import io.github.matthuska.paperlad.data.api.PaperlessApi
 import io.github.matthuska.paperlad.data.settings.ServerConfig
 import io.github.matthuska.paperlad.data.settings.SettingsRepository
+import io.github.matthuska.paperlad.data.uploads.AppDatabase
+import io.github.matthuska.paperlad.data.uploads.UploadRepository
+import io.github.matthuska.paperlad.notifications.UploadNotifications
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
 import okhttp3.OkHttpClient
 
 /**
@@ -20,7 +27,15 @@ class AppContainer(context: Context) {
         commit = BuildConfig.GIT_SHA,
     )
 
+    /** For app-wide background chores that outlive any screen. */
+    val applicationScope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
+
     val settings = SettingsRepository(appContext)
+
+    private val database by lazy { AppDatabase.create(appContext) }
+    val uploadDao by lazy { database.uploadDao() }
+    val uploads by lazy { UploadRepository(appContext, uploadDao, WorkManager.getInstance(appContext)) }
+    val notifications = UploadNotifications(appContext)
 
     /** One OkHttp client for the whole app: it owns the connection pool and threads. */
     private val httpClient: OkHttpClient by lazy { PaperlessApi.defaultHttpClient() }

@@ -36,10 +36,13 @@ if [ -z "${DISPLAY:-}" ] && [ -z "${WAYLAND_DISPLAY:-}" ]; then
     window_args=(-no-window)
 fi
 
+# X11/NSS/PulseAudio libraries come from the pixi environment (see pixi.toml).
+export LD_LIBRARY_PATH="${CONDA_PREFIX:?}/lib${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}"
+
 mkdir -p "$(dirname "$LOG")"
 echo ">> Starting emulator (log: $LOG)"
 nohup emulator -avd "$AVD_NAME" "${window_args[@]}" \
-    -memory 2048 -no-audio -no-boot-anim -gpu swiftshader_indirect -no-snapshot-save \
+    -memory 1536 -no-audio -no-boot-anim -gpu swiftshader_indirect -no-snapshot-save \
     > "$LOG" 2>&1 &
 emulator_pid=$!
 

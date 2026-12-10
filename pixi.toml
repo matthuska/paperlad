@@ -6,6 +6,19 @@ platforms = ["linux-64"]
 
 [dependencies]
 openjdk = "17.*"
+# Shared libraries the Android emulator needs even when headless; only the
+# emulator sees them (scripts/emulator.sh), so builds are unaffected.
+xorg-libx11 = "*"
+libxcb = "*"
+xorg-libice = "*"
+xorg-libsm = "*"
+xorg-libxi = "*"
+libxkbfile = "*"
+libdrm = "*"
+nss = "*"
+nspr = "*"
+libpng = "*"
+pulseaudio-client = "*"
 
 [activation.env]
 # The Android SDK lives inside the project (git-ignored), installed by `pixi run setup`.
@@ -19,10 +32,10 @@ PATH = "$PIXI_PROJECT_ROOT/.devenv/android-sdk/platform-tools:$PIXI_PROJECT_ROOT
 [tasks]
 setup = { cmd = "bash scripts/setup-sdk.sh", description = "Install the Android SDK into .devenv/" }
 build = { cmd = "./gradlew assembleDebug", description = "Build the debug APK" }
-test = { cmd = "./gradlew testDebugUnitTest", description = "Run unit tests" }
+test = { cmd = "bash scripts/test.sh", description = "Run unit tests (memory-friendly, two phases)" }
 release = { cmd = "./gradlew assembleRelease", description = "Build the release APK (debug-signed without a keystore)" }
 emulator = { cmd = "bash scripts/emulator.sh", description = "Start the API 35 Play Store emulator (creates it on first run)" }
 install = { cmd = "./gradlew installDebug && adb shell am start -n io.github.matthuska.paperlad.debug/io.github.matthuska.paperlad.MainActivity", description = "Install and launch the debug build on the running emulator/device" }
-previews = { cmd = "bash scripts/previews.sh", description = "Render the screens on the JVM (no emulator) into app/build/outputs/roborazzi/" }
+previews = { cmd = "bash scripts/test.sh --previews", description = "Render the screens on the JVM (no emulator) into app/build/outputs/roborazzi/" }
 screenshot = { cmd = "bash scripts/screenshot.sh", description = "Save a screenshot of the emulator/device to screenshots/" }
 clean = { cmd = "./gradlew clean", description = "Remove build outputs" }

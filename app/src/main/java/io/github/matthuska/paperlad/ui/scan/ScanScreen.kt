@@ -1,6 +1,21 @@
 package io.github.matthuska.paperlad.ui.scan
 
 import android.Manifest
+import android.graphics.Color as AndroidColor
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material.icons.outlined.Check
+import androidx.compose.material.icons.outlined.Search
+import androidx.compose.material3.FilterChip
+import androidx.compose.material3.FilterChipDefaults
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.graphics.Color
 import android.content.pm.PackageManager
 import android.os.Build
 import android.text.format.DateUtils
@@ -59,8 +74,6 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.focus.FocusRequester
-import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.res.stringResource
@@ -87,7 +100,9 @@ import io.github.matthuska.paperlad.ui.components.TooltipIconButton
 @Composable
 fun ScanRoute(container: AppContainer, onOpenSettings: () -> Unit) {
     val viewModel: ScanViewModel = viewModel(
-        factory = viewModelFactory { initializer { ScanViewModel(container.uploads, container.settings) } },
+        factory = viewModelFactory {
+            initializer { ScanViewModel(container.uploads, container.settings, container::paperlessApi) }
+        },
     )
     val state by viewModel.state.collectAsStateWithLifecycle()
     val context = LocalContext.current
@@ -115,6 +130,7 @@ fun ScanRoute(container: AppContainer, onOpenSettings: () -> Unit) {
             state.serverUrl?.resolve("documents/$documentId/details")?.let { uriHandler.openUri(it.toString()) }
         },
         onUpload = viewModel::upload,
+        onRetryTags = viewModel::loadTags,
         onDiscard = viewModel::discard,
         onRetry = viewModel::retry,
         onRemove = viewModel::remove,
@@ -134,7 +150,8 @@ fun ScanScreen(
     onScan: () -> Unit,
     onOpenSettings: () -> Unit,
     onOpenDocument: (documentId: Int) -> Unit,
-    onUpload: (title: String?) -> Unit,
+    onUpload: (title: String?, tagIds: List<Int>) -> Unit,
+    onRetryTags: () -> Unit,
     onDiscard: () -> Unit,
     onRetry: (Long) -> Unit,
     onRemove: (Long) -> Unit,
@@ -220,7 +237,7 @@ fun ScanScreen(
     }
 
     state.pendingScan?.let { scan ->
-        TitleDialog(scan = scan, onUpload = onUpload, onDiscard = onDiscard)
+        TitleDialog(scan = scan, tags = state.tags, onUpload = onUpload, onRetryTags = onRetryTags, onDiscard = onDiscard)
     }
 }
 
@@ -304,15 +321,21 @@ private fun statusLine(upload: Upload): String {
 }
 
 /**
- * Shown after each scan. M3 dialog: icon, headline, one optional field, a
- * confirming and a dismissing text button. Tapping outside doesn't discard
- * the scan by accident; Back does.
+ * Shown after each scan. M3 dialog: icon, headline, an optional title, tag
+ * filter chips (M3's multi-select component), a confirming and a dismissing
+ * text button. Tapping outside doesn't discard the scan by accident; Back does.
  */
 @Composable
-private fun TitleDialog(scan: PendingScan, onUpload: (String?) -> Unit, onDiscard: () -> Unit) {
+private fun TitleDialog(
+    scan: PendingScan,
+    tags: TagsState,
+    onUpload: (String?, List<Int>) -> Unit,
+    onRetryTags: () -> Unit,
+    onDiscard: () -> Unit,
+) {
     val title = rememberTextFieldState()
-    val focusRequester = remember { FocusRequester() }
-    val upload = { onUpload(title.text.toString()) }
+    var selected by rememberSaveable { mutableStateOf(intArrayOf()) }
+    val upload = { onUpload(title.text.toString(), selected.toList()) }
 
     AlertDialog(
         onDismissRequest = onDiscard,
@@ -320,7 +343,10 @@ private fun TitleDialog(scan: PendingScan, onUpload: (String?) -> Unit, onDiscar
         icon = { Icon(Icons.Outlined.DocumentScanner, contentDescription = null) },
         title = { Text("Upload scan") },
         text = {
-            Column(verticalArrangement = Arrangement.spacedBy(16.dp)) {
+            Column(
+                modifier = Modifier.verticalScroll(rememberScrollState()),
+                verticalArrangement = Arrangement.spacedBy(12.dp),
+            ) {
                 Text(if (scan.pageCount == 1) "1 page scanned." else "${scan.pageCount} pages scanned.")
                 OutlinedTextField(
                     state = title,
@@ -329,15 +355,91 @@ private fun TitleDialog(scan: PendingScan, onUpload: (String?) -> Unit, onDiscar
                     lineLimits = TextFieldLineLimits.SingleLine,
                     keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done),
                     onKeyboardAction = { upload() },
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .focusRequester(focusRequester),
+                    modifier = Modifier.fillMaxWidth(),
+                )
+                TagPicker(
+                    tags = tags,
+                    selected = selected,
+                    onToggle = { id -> selected = if (id in selected) selected.filter { it != id }.toIntArray() else selected + id },
+                    onRetry = onRetryTags,
                 )
             }
         },
         confirmButton = { TextButton(onClick = upload) { Text("Upload") } },
         dismissButton = { TextButton(onClick = onDiscard) { Text("Discard") } },
     )
-
-    LaunchedEffect(Unit) { focusRequester.requestFocus() }
 }
+
+/** Tags as filter chips; a filter field appears once there are many. */
+@Composable
+private fun TagPicker(tags: TagsState, selected: IntArray, onToggle: (Int) -> Unit, onRetry: () -> Unit) {
+    val colors = MaterialTheme.colorScheme
+    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        Text("Tags", style = MaterialTheme.typography.labelLarge, color = colors.onSurfaceVariant)
+        when (tags) {
+            // Plain text, not a spinner: an endless animation would also stall the preview tests.
+            TagsState.Loading -> Text("Loading tags…", style = MaterialTheme.typography.bodySmall, color = colors.onSurfaceVariant)
+            is TagsState.Failed -> Row(verticalAlignment = Alignment.CenterVertically) {
+                Text(
+                    "Couldn't load tags",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = colors.error,
+                    modifier = Modifier.weight(1f),
+                )
+                TextButton(onClick = onRetry) { Text("Retry") }
+            }
+            is TagsState.Loaded -> if (tags.tags.isEmpty()) {
+                Text("No tags in Paperless yet.", style = MaterialTheme.typography.bodySmall, color = colors.onSurfaceVariant)
+            } else {
+                val filter = rememberTextFieldState()
+                if (tags.tags.size > FILTER_THRESHOLD) {
+                    OutlinedTextField(
+                        state = filter,
+                        placeholder = { Text("Filter tags") },
+                        leadingIcon = { Icon(Icons.Outlined.Search, contentDescription = null) },
+                        lineLimits = TextFieldLineLimits.SingleLine,
+                        modifier = Modifier.fillMaxWidth(),
+                    )
+                }
+                val query = filter.text.toString().trim()
+                // Selected tags always stay visible, whatever the filter.
+                val shown = tags.tags.filter { it.id in selected || query.isEmpty() || it.name.contains(query, ignoreCase = true) }
+                FlowRow(
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    modifier = Modifier
+                        .heightIn(max = 220.dp)
+                        .verticalScroll(rememberScrollState()),
+                ) {
+                    shown.forEach { tag ->
+                        val isSelected = tag.id in selected
+                        FilterChip(
+                            selected = isSelected,
+                            onClick = { onToggle(tag.id) },
+                            label = { Text(tag.name) },
+                            leadingIcon = {
+                                if (isSelected) {
+                                    Icon(Icons.Outlined.Check, contentDescription = null, modifier = Modifier.size(FilterChipDefaults.IconSize))
+                                } else {
+                                    TagDot(tag.color)
+                                }
+                            },
+                        )
+                    }
+                }
+            }
+        }
+    }
+}
+
+/** The tag's Paperless colour as a small dot, like in the Paperless web UI. */
+@Composable
+private fun TagDot(hex: String?) {
+    val color = remember(hex) { hex?.let { runCatching { Color(AndroidColor.parseColor(it)) }.getOrNull() } } ?: return
+    Box(
+        Modifier
+            .size(10.dp)
+            .background(color, CircleShape),
+    )
+}
+
+private const val FILTER_THRESHOLD = 12

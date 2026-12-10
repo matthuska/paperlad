@@ -121,6 +121,45 @@ class PaperlessApiTest {
         assertEquals(ApiResult.Failure(ApiError.Unauthorized(403)), api().uploadDocument(pdf(), null))
     }
 
+    @Test fun `upload sends each tag as a repeated field`() = runTest {
+        server.enqueue(response(200, "\"abc\""))
+        api().uploadDocument(pdf(), title = null, tagIds = listOf(3, 14))
+        val body = server.takeRequest().body!!.utf8()
+        val tagValues = Regex("""name="tags"\r\n(?:[^\r\n]+\r\n)*\r\n(\d+)\r\n""").findAll(body).map { it.groupValues[1] }.toList()
+        assertEquals(listOf("3", "14"), tagValues)
+    }
+
+    // --- getTags ----------------------------------------------------------
+
+    @Test fun `getTags walks all pages by number`() = runTest {
+        server.enqueue(
+            response(
+                200,
+                """{"count": 3, "next": "http://wrong-scheme/api/tags/?page=2", "results": [
+                    {"id": 1, "name": "Bills", "color": "#a6cee3", "document_count": 5},
+                    {"id": 2, "name": "Car"}]}""",
+            ),
+        )
+        server.enqueue(response(200, """{"count": 3, "next": null, "results": [{"id": 9, "name": "Tax", "color": "#ff0000"}]}"""))
+
+        val result = api().getTags()
+
+        assertEquals(
+            ApiResult.Success(listOf(Tag(1, "Bills", "#a6cee3"), Tag(2, "Car", null), Tag(9, "Tax", "#ff0000"))),
+            result,
+        )
+        val first = server.takeRequest().url
+        assertEquals("/api/tags/", first.encodedPath)
+        assertEquals("1", first.queryParameter("page"))
+        assertEquals("name", first.queryParameter("ordering"))
+        assertEquals("2", server.takeRequest().url.queryParameter("page"))
+    }
+
+    @Test fun `getTags passes errors through`() = runTest {
+        server.enqueue(response(401, ""))
+        assertEquals(ApiResult.Failure(ApiError.Unauthorized(401)), api().getTags())
+    }
+
     // --- getTask ----------------------------------------------------------
 
     @Test fun `getTask queries by task id and parses the v9 list`() = runTest {

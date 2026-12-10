@@ -18,6 +18,8 @@ import io.github.matthuska.paperlad.data.uploads.Upload
 import io.github.matthuska.paperlad.data.uploads.UploadStatus
 import io.github.matthuska.paperlad.ui.scan.ScanScreen
 import io.github.matthuska.paperlad.ui.scan.ScanUiState
+import io.github.matthuska.paperlad.ui.scan.TagsState
+import io.github.matthuska.paperlad.data.api.Tag
 import io.github.matthuska.paperlad.data.api.ServerInfo
 import io.github.matthuska.paperlad.ui.settings.ConnectionState
 import io.github.matthuska.paperlad.ui.settings.SettingsScreen
@@ -46,6 +48,12 @@ class ScreenPreviewTest {
         }
     }
 
+    private val sampleTags = listOf(
+        Tag(1, "Bills", "#a6cee3"), Tag(2, "Car", "#1f78b4"), Tag(3, "Health", "#b2df8a"),
+        Tag(4, "Insurance", "#33a02c"), Tag(5, "Tax", "#fb9a99"), Tag(6, "Receipts", "#e31a1c"),
+        Tag(7, "House", "#fdbf6f"), Tag(8, "Inbox", "#ff7f00"),
+    )
+
     private val now = System.currentTimeMillis()
     private val minute = 60_000L
     // No UPLOADING row: its indeterminate spinner animates forever, and
@@ -65,7 +73,8 @@ class ScreenPreviewTest {
         onScan = {},
         onOpenSettings = {},
         onOpenDocument = {},
-        onUpload = {},
+        onUpload = { _, _ -> },
+        onRetryTags = {},
         onDiscard = {},
         onRetry = {},
         onRemove = {},
@@ -84,7 +93,9 @@ class ScreenPreviewTest {
         val scan = PendingScan(File("Scan.pdf"), pageCount = 3)
         val activity = Robolectric.buildActivity(ComponentActivity::class.java).setup().get()
         activity.setContent {
-            PaperladTheme(darkTheme = false, dynamicColor = false) { Scan(ScanUiState(loaded = true, uploads = uploads, pendingScan = scan)) }
+            PaperladTheme(darkTheme = false, dynamicColor = false) {
+                Scan(ScanUiState(loaded = true, uploads = uploads, pendingScan = scan, tags = TagsState.Loaded(sampleTags)))
+            }
         }
         ShadowLooper.idleMainLooper()
         captureScreenRoboImage("build/outputs/roborazzi/scan-title-dialog-light.png")

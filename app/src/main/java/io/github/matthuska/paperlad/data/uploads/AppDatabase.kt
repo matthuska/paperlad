@@ -5,6 +5,7 @@ import androidx.room.AutoMigration
 import androidx.room.Database
 import androidx.room.Room
 import androidx.room.RoomDatabase
+import androidx.room.TypeConverters
 
 /**
  * The app's SQLite database. Bump [version] and add a migration when the
@@ -14,11 +15,13 @@ import androidx.room.RoomDatabase
  */
 @Database(
     entities = [Upload::class],
-    version = 2,
+    version = 3,
     autoMigrations = [
         AutoMigration(from = 1, to = 2), // + uploads.documentId
+        AutoMigration(from = 2, to = 3), // + uploads.tagIds
     ],
 )
+@TypeConverters(Converters::class)
 abstract class AppDatabase : RoomDatabase() {
     abstract fun uploadDao(): UploadDao
 

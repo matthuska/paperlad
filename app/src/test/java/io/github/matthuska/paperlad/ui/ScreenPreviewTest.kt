@@ -77,6 +77,7 @@ class ScreenPreviewTest {
         onUpload = { _, _ -> },
         onRetryTags = {},
         onDiscard = {},
+        onRescan = {},
         onRetry = {},
         onRemove = {},
         onMessageShown = {},
@@ -91,6 +92,11 @@ class ScreenPreviewTest {
     /** Dialogs open their own window, so this one is captured from the whole screen. */
     @OptIn(ExperimentalRoborazziApi::class)
     @Test fun titleDialog() = captureDialog("scan-title-dialog", PendingUpload(listOf(File("Scan.pdf")), pageCount = 3))
+
+    @Test fun blurryDialog() = captureDialog(
+        "scan-blurry-dialog",
+        PendingUpload(listOf(File("Scan.pdf")), pageCount = 3, blurryPages = listOf(2)),
+    )
 
     @Test fun shareDialog() = captureDialog(
         "share-dialog",

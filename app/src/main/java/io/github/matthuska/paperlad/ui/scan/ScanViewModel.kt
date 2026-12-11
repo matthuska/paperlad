@@ -17,6 +17,7 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
+import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import okhttp3.HttpUrl
 import java.io.IOException
@@ -46,6 +47,8 @@ class ScanViewModel(
     private val uploads: UploadRepository,
     private val settings: SettingsRepository,
     private val apiFor: (ServerConfig) -> PaperlessApi,
+    /** Returns the 1-based numbers of blurry pages among the scanner's page images. */
+    private val blurryPages: suspend (List<Uri>) -> List<Int> = { emptyList() },
 ) : ViewModel() {
     private val pending = MutableStateFlow<PendingUpload?>(null)
     private val tags = MutableStateFlow<TagsState>(TagsState.Loading)
@@ -69,15 +72,25 @@ class ScanViewModel(
         )
     }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), ScanUiState())
 
-    /** The scanner finished: keep a private copy of the PDF and ask for a title. */
-    fun onScanned(pdf: Uri, pageCount: Int) {
+    /**
+     * The scanner finished: keep a private copy of the PDF and ask for a title.
+     * The blur check runs while the dialog is already open, and adds its
+     * warning when it's done.
+     */
+    fun onScanned(pdf: Uri, pageCount: Int, pageImages: List<Uri> = emptyList()) {
         viewModelScope.launch {
-            try {
-                pending.value = uploads.importScan(pdf, pageCount)
-                loadTags()
+            val scan = try {
+                uploads.importScan(pdf, pageCount)
             } catch (e: IOException) {
                 message.value = "Couldn't save the scan: ${e.message}"
+                return@launch
             }
+            pending.value = scan
+            loadTags()
+            if (pageImages.isEmpty()) return@launch
+            val blurry = blurryPages(pageImages)
+            // Only if the dialog still shows this scan.
+            pending.update { current -> if (current?.files == scan.files) current.copy(blurryPages = blurry) else current }
         }
     }
 

@@ -17,13 +17,14 @@ import com.google.mlkit.vision.documentscanner.GmsDocumentScanningResult
 /**
  * Google's ML Kit document scanner. Its UI (camera, edge detection, cleanup,
  * reordering pages, gallery import) lives in Play services, so the app just
- * asks for an Intent, launches it, and gets a PDF back.
+ * asks for an Intent, launches it, and gets a PDF back, plus each page as a
+ * JPEG for the blur check.
  *
  * Returns a function that starts a scan.
  */
 @Composable
 fun rememberDocumentScanner(
-    onScanned: (pdf: Uri, pageCount: Int) -> Unit,
+    onScanned: (pdf: Uri, pageCount: Int, pageImages: List<Uri>) -> Unit,
     onError: (String) -> Unit,
 ): () -> Unit {
     val activity: Activity? = LocalActivity.current
@@ -35,15 +36,17 @@ fun rememberDocumentScanner(
             GmsDocumentScannerOptions.Builder()
                 .setScannerMode(GmsDocumentScannerOptions.SCANNER_MODE_FULL)
                 .setGalleryImportAllowed(true)
-                .setResultFormats(GmsDocumentScannerOptions.RESULT_FORMAT_PDF)
+                .setResultFormats(GmsDocumentScannerOptions.RESULT_FORMAT_PDF, GmsDocumentScannerOptions.RESULT_FORMAT_JPEG)
                 .build(),
         )
     }
     // Activity results are delivered even if the Activity was recreated meanwhile.
     val launcher = rememberLauncherForActivityResult(ActivityResultContracts.StartIntentSenderForResult()) { result ->
         if (result.resultCode != Activity.RESULT_OK) return@rememberLauncherForActivityResult // cancelled
-        val pdf = GmsDocumentScanningResult.fromActivityResultIntent(result.data)?.pdf
-        if (pdf != null) currentOnScanned(pdf.uri, pdf.pageCount) else currentOnError("The scanner returned no PDF.")
+        val scan = GmsDocumentScanningResult.fromActivityResultIntent(result.data)
+        val pdf = scan?.pdf
+        val pages = scan?.pages.orEmpty().map { it.imageUri }
+        if (pdf != null) currentOnScanned(pdf.uri, pdf.pageCount, pages) else currentOnError("The scanner returned no PDF.")
     }
 
     return remember(activity) {

@@ -32,6 +32,8 @@ data class PendingUpload(
     val files: List<File>,
     /** Pages in a scan; 0 for shared files, whose page count we don't know. */
     val pageCount: Int = 0,
+    /** 1-based numbers of scanned pages that look blurry; empty until checked, or if all are fine. */
+    val blurryPages: List<Int> = emptyList(),
 ) {
     val isScan: Boolean get() = pageCount > 0
 }

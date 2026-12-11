@@ -98,7 +98,12 @@ import io.github.matthuska.paperlad.ui.components.TooltipIconButton
 
 /** Navigation entry point: wires the ViewModel, the scanner and permissions to [ScanScreen]. */
 @Composable
-fun ScanRoute(container: AppContainer, onOpenSettings: () -> Unit) {
+fun ScanRoute(
+    container: AppContainer,
+    onOpenSettings: () -> Unit,
+    scanRequested: Boolean = false,
+    onScanRequestHandled: () -> Unit = {},
+) {
     val viewModel: ScanViewModel = viewModel(
         factory = viewModelFactory {
             initializer { ScanViewModel(container.uploads, container.settings, container::paperlessApi) }
@@ -119,6 +124,15 @@ fun ScanRoute(container: AppContainer, onOpenSettings: () -> Unit) {
             ContextCompat.checkSelfPermission(context, Manifest.permission.POST_NOTIFICATIONS) !=
             PackageManager.PERMISSION_GRANTED
         if (needsPermission) notificationPermission.launch(Manifest.permission.POST_NOTIFICATIONS) else startScanner()
+    }
+
+    // Launcher shortcut / Quick Settings tile: start the scanner as soon as we know
+    // a server is set up. Without one, the screen's "Open settings" prompt shows instead.
+    LaunchedEffect(scanRequested, state.loaded) {
+        if (scanRequested && state.loaded) {
+            onScanRequestHandled()
+            if (state.serverConfigured && state.pendingScan == null) onScan()
+        }
     }
 
     val uriHandler = LocalUriHandler.current

@@ -118,6 +118,8 @@ class ScreenPreviewTest {
         onTestConnection = {},
         onSave = {},
         onMessageShown = {},
+        onAddTile = {},
+        onPinShortcut = {},
     )
 
     @Test fun settingsLight() = capture("settings", dark = false) { Settings(connected, "http://paperless.tail1234.ts.net:8000/", "0123456789abcdef") }

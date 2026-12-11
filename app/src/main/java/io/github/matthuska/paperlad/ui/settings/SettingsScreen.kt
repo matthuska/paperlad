@@ -1,5 +1,7 @@
 package io.github.matthuska.paperlad.ui.settings
 
+import android.os.Build
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -16,6 +18,7 @@ import androidx.compose.foundation.text.input.TextObfuscationMode
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material.icons.outlined.AddToHomeScreen
 import androidx.compose.material.icons.outlined.CheckCircle
 import androidx.compose.material.icons.outlined.Commit
 import androidx.compose.material.icons.outlined.ErrorOutline
@@ -23,6 +26,7 @@ import androidx.compose.material.icons.outlined.Info
 import androidx.compose.material.icons.outlined.Numbers
 import androidx.compose.material.icons.outlined.Visibility
 import androidx.compose.material.icons.outlined.VisibilityOff
+import androidx.compose.material.icons.outlined.Widgets
 import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -51,6 +55,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.input.nestedscroll.nestedScroll
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardType
@@ -61,6 +66,7 @@ import androidx.lifecycle.viewmodel.initializer
 import androidx.lifecycle.viewmodel.viewModelFactory
 import io.github.matthuska.paperlad.AppContainer
 import io.github.matthuska.paperlad.AppInfo
+import io.github.matthuska.paperlad.quick.QuickScan
 import io.github.matthuska.paperlad.ui.components.TooltipIconButton
 
 /** Navigation entry point: wires the ViewModel to the stateless [SettingsScreen]. */
@@ -72,6 +78,7 @@ fun SettingsRoute(container: AppContainer, onBack: () -> Unit) {
         },
     )
     val state by viewModel.state.collectAsStateWithLifecycle()
+    val context = LocalContext.current
     SettingsScreen(
         state = state,
         urlField = viewModel.urlField,
@@ -81,6 +88,16 @@ fun SettingsRoute(container: AppContainer, onBack: () -> Unit) {
         onTestConnection = viewModel::testConnection,
         onSave = viewModel::save,
         onMessageShown = viewModel::messageShown,
+        onAddTile = if (QuickScan.canRequestTile()) {
+            { if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) QuickScan.requestTile(context, viewModel::showMessage) }
+        } else {
+            null
+        },
+        onPinShortcut = if (QuickScan.canPinShortcut(context)) {
+            { QuickScan.pinShortcut(context) }
+        } else {
+            null
+        },
     )
 }
 
@@ -100,6 +117,8 @@ fun SettingsScreen(
     onTestConnection: () -> Unit,
     onSave: () -> Unit,
     onMessageShown: () -> Unit,
+    onAddTile: (() -> Unit)? = null,
+    onPinShortcut: (() -> Unit)? = null,
 ) {
     val scrollBehavior = TopAppBarDefaults.exitUntilCollapsedScrollBehavior()
     val snackbarHostState = remember { SnackbarHostState() }
@@ -133,6 +152,16 @@ fun SettingsScreen(
         ) {
             SectionHeader("Paperless server")
             ServerForm(state, urlField, tokenField, onTestConnection, onSave)
+
+            if (onAddTile != null || onPinShortcut != null) {
+                SectionHeader("Quick scan")
+                onAddTile?.let {
+                    ActionItem(Icons.Outlined.Widgets, "Add Quick Settings tile", "Scan from the notification shade", it)
+                }
+                onPinShortcut?.let {
+                    ActionItem(Icons.Outlined.AddToHomeScreen, "Add to home screen", "A Scan icon that opens the scanner", it)
+                }
+            }
 
             SectionHeader("About")
             InfoItem(Icons.Outlined.Info, "Version", appInfo.versionName)
@@ -265,6 +294,17 @@ private fun SectionHeader(text: String) {
         color = MaterialTheme.colorScheme.primary,
         modifier = Modifier.padding(start = 16.dp, top = 24.dp, end = 16.dp, bottom = 8.dp),
     )
+}
+
+@Composable
+private fun ActionItem(icon: ImageVector, label: String, description: String, onClick: () -> Unit) {
+    ListItem(
+        supportingContent = { Text(description) },
+        leadingContent = { Icon(icon, contentDescription = null) },
+        modifier = Modifier.clickable(onClick = onClick),
+    ) {
+        Text(label)
+    }
 }
 
 @Composable

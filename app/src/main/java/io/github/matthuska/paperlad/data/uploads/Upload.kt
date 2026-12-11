@@ -46,6 +46,9 @@ data class Upload(
     /** Paperless tag ids to assign (schema version 3). Stored as "1,5,9". */
     @ColumnInfo(defaultValue = "")
     val tagIds: List<Int> = emptyList(),
+    /** Paperless consumed it, but its OCR found almost no text: maybe a bad scan. */
+    @ColumnInfo(defaultValue = "0")
+    val lowText: Boolean = false,
 )
 
 /** Teaches Room to store a list of ids as one text column. */

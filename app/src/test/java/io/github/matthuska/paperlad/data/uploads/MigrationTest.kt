@@ -59,6 +59,22 @@ class MigrationTest {
         }
     }
 
+    @Test fun `3 to 4 marks existing uploads as having text`() {
+        helper.createDatabase(DB, 3).use { db ->
+            db.execSQL(
+                "INSERT INTO uploads (id, fileName, title, pageCount, createdAt, status, taskId, error, attempts, documentId, tagIds) " +
+                    "VALUES (9, 'Scan.pdf', NULL, 2, 1000, 'CONSUMED', 'task-3', NULL, 1, 100, '3')",
+            )
+        }
+        helper.runMigrationsAndValidate(DB, 4, true).use { db ->
+            db.query("SELECT tagIds, lowText FROM uploads WHERE id = 9").use { c ->
+                assertTrue(c.moveToFirst())
+                assertEquals("3", c.getString(0))
+                assertEquals(0, c.getInt(1))
+            }
+        }
+    }
+
     @Test fun `tag ids round-trip through the converter`() {
         val converters = Converters()
         assertEquals("3,14", converters.fromIds(listOf(3, 14)))

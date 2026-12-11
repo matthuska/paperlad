@@ -4,11 +4,14 @@ import android.content.Context
 import androidx.work.CoroutineWorker
 import androidx.work.WorkerParameters
 import io.github.matthuska.paperlad.PaperladApp
+import io.github.matthuska.paperlad.data.api.ApiResult
 import io.github.matthuska.paperlad.data.uploads.UploadStatus
 
 /**
  * Asks Paperless whether an uploaded file was consumed, and records the
  * outcome: CONSUMED (with the document id) or REJECTED (with the reason).
+ * For a consumed document it also checks how much text Paperless's OCR
+ * found, to point out scans that may be unreadable.
  * Returns [Result.retry] while Paperless is still working on it.
  */
 class ConsumptionWorker(context: Context, params: WorkerParameters) : CoroutineWorker(context, params) {
@@ -21,11 +24,16 @@ class ConsumptionWorker(context: Context, params: WorkerParameters) : CoroutineW
         if (upload.status != UploadStatus.UPLOADED || taskId == null) return Result.success()
         val config = container.settings.currentServerConfig() ?: return Result.success()
 
-        val result = container.paperlessApi(config).getTask(taskId)
+        val api = container.paperlessApi(config)
+        val result = api.getTask(taskId)
         return when (val outcome = ConsumptionPolicy.decide(result, runAttemptCount + 1, upload.fileName)) {
             is ConsumptionOutcome.Consumed -> {
-                dao.markConsumed(upload.id, outcome.documentId)
-                container.notifications.consumed(upload)
+                // Best effort: if the text can't be fetched, don't warn.
+                val lowText = outcome.documentId?.let { id ->
+                    (api.getDocumentContent(id) as? ApiResult.Success)?.value?.let { TextCheck.isLowText(it, upload.pageCount) }
+                } ?: false
+                dao.markConsumed(upload.id, outcome.documentId, lowText)
+                container.notifications.consumed(upload, lowText)
                 Result.success()
             }
             is ConsumptionOutcome.Rejected -> {

@@ -108,6 +108,21 @@ class PaperlessApiTest {
         assertEquals("406 Not Acceptable", PaperlessApi.errorDetail("406 Not Acceptable"))
     }
 
+    // --- getDocumentContent -----------------------------------------------
+
+    @Test fun `getDocumentContent asks for the text only`() = runTest {
+        server.enqueue(response(200, """{"id": 212, "content": "Tax assessment 2025\nAmount due"}"""))
+        assertEquals(ApiResult.Success("Tax assessment 2025\nAmount due"), api().getDocumentContent(212))
+        val url = server.takeRequest().url
+        assertEquals("/api/documents/212/", url.encodedPath)
+        assertEquals("id,content", url.queryParameter("fields"))
+    }
+
+    @Test fun `getDocumentContent without content is invalid`() = runTest {
+        server.enqueue(response(200, """{"id": 212}"""))
+        assertTrue((api().getDocumentContent(212) as ApiResult.Failure).error is ApiError.InvalidResponse)
+    }
+
     // --- uploadDocument ---------------------------------------------------
 
     @Test fun `upload posts multipart document and title and returns task id`() = runTest {

@@ -31,8 +31,8 @@ interface UploadDao {
     @Query("UPDATE uploads SET status = 'UPLOADED', taskId = :taskId, error = NULL, attempts = :attempts WHERE id = :id")
     suspend fun markUploaded(id: Long, taskId: String, attempts: Int)
 
-    @Query("UPDATE uploads SET status = 'CONSUMED', documentId = :documentId, error = NULL WHERE id = :id")
-    suspend fun markConsumed(id: Long, documentId: Int?)
+    @Query("UPDATE uploads SET status = 'CONSUMED', documentId = :documentId, lowText = :lowText, error = NULL WHERE id = :id")
+    suspend fun markConsumed(id: Long, documentId: Int?, lowText: Boolean)
 
     @Query("UPDATE uploads SET status = 'REJECTED', error = :reason WHERE id = :id")
     suspend fun markRejected(id: Long, reason: String)

@@ -64,6 +64,7 @@ class ScreenPreviewTest {
         Upload(8, "Scan f.pdf", "Dentist invoice", 1, now - 30 * minute, UploadStatus.REJECTED, taskId = "t", error = "Not consuming Scan f.pdf: It is a duplicate of Dentist invoice (#214)"),
         Upload(7, "Scan g.pdf", "Car service", 2, now - 35 * minute, UploadStatus.UPLOADED, taskId = "t", attempts = 1),
         Upload(9, "Rental contract.pdf", null, 0, now - 2 * 60 * minute, UploadStatus.CONSUMED, taskId = "t", attempts = 1, documentId = 213),
+        Upload(10, "Scan h.pdf", "Parking permit", 1, now - 90 * minute, UploadStatus.CONSUMED, taskId = "t", attempts = 1, documentId = 215, lowText = true),
         Upload(3, "Scan d.pdf", "Tax assessment 2025", 3, now - 3 * 60 * minute, UploadStatus.CONSUMED, taskId = "t", attempts = 1, documentId = 212),
         Upload(2, "Scan e.pdf", "Pharmacy receipt", 1, now - 26 * 60 * minute, UploadStatus.UPLOADED, taskId = "t", attempts = 1),
     )

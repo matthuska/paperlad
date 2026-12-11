@@ -274,6 +274,7 @@ private fun UploadItem(
 ) {
     val colors = MaterialTheme.colorScheme
     val isFailed = upload.status == UploadStatus.FAILED || upload.status == UploadStatus.REJECTED
+    val isWarning = upload.status == UploadStatus.CONSUMED && upload.lowText
     ListItem(
         modifier = if (onOpen != null) modifier.clickable(onClickLabel = "Open in Paperless", onClick = onOpen) else modifier,
         leadingContent = {
@@ -291,7 +292,7 @@ private fun UploadItem(
         supportingContent = {
             Text(
                 statusLine(upload),
-                color = if (isFailed) colors.error else colors.onSurfaceVariant,
+                color = if (isFailed || isWarning) colors.error else colors.onSurfaceVariant,
                 maxLines = if (isFailed) 3 else 2,
                 overflow = TextOverflow.Ellipsis,
             )
@@ -339,7 +340,7 @@ private fun statusLine(upload: Upload): String {
         // While error is null the consumption check is still running.
         UploadStatus.UPLOADED -> if (upload.error == null) "Uploaded, Paperless is processing it$pages" else "Uploaded$pages · $time"
         UploadStatus.FAILED -> upload.error ?: "Upload failed"
-        UploadStatus.CONSUMED -> "In Paperless$pages · $time"
+        UploadStatus.CONSUMED -> if (upload.lowText) "In Paperless, but almost no text found$pages · $time" else "In Paperless$pages · $time"
         UploadStatus.REJECTED -> upload.error ?: "Paperless couldn't process it"
     }
 }

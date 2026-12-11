@@ -15,10 +15,11 @@ import androidx.room.TypeConverters
  */
 @Database(
     entities = [Upload::class],
-    version = 3,
+    version = 4,
     autoMigrations = [
         AutoMigration(from = 1, to = 2), // + uploads.documentId
         AutoMigration(from = 2, to = 3), // + uploads.tagIds
+        AutoMigration(from = 3, to = 4), // + uploads.lowText
     ],
 )
 @TypeConverters(Converters::class)

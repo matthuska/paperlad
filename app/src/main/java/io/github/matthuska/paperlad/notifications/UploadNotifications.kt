@@ -51,12 +51,22 @@ class UploadNotifications(private val context: Context) {
             .setOnlyAlertOnce(true),
     )
 
-    fun consumed(upload: Upload) = notify(
+    fun consumed(upload: Upload, lowText: Boolean = false) = notify(
         upload,
-        builder(CHANNEL_RESULTS)
-            .setContentTitle("Added to Paperless")
-            .setContentText(upload.displayName())
-            .setOnlyAlertOnce(true),
+        if (lowText) {
+            val text = "Paperless found almost no text in ${upload.displayName()}. If it's a scan of a text document, " +
+                "you may want to scan it again."
+            builder(CHANNEL_RESULTS)
+                .setContentTitle("Added to Paperless, with almost no text")
+                .setContentText(text)
+                .setStyle(NotificationCompat.BigTextStyle().bigText(text))
+                .setOnlyAlertOnce(true)
+        } else {
+            builder(CHANNEL_RESULTS)
+                .setContentTitle("Added to Paperless")
+                .setContentText(upload.displayName())
+                .setOnlyAlertOnce(true)
+        },
     )
 
     fun rejected(upload: Upload, reason: String) = notify(

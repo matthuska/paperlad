@@ -8,6 +8,7 @@ import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.contentOrNull
+import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
 import okhttp3.MediaType
 import okhttp3.MediaType.Companion.toMediaType
@@ -87,6 +88,17 @@ class PaperlessApi(
             } else {
                 ApiResult.Success(ServerInfo(apiVersion.toIntOrNull(), response.header("X-Version")))
             }
+        }
+    }
+
+    /** `GET /api/documents/<id>/`, only the OCR text: what Paperless could read in the document. */
+    suspend fun getDocumentContent(documentId: Int): ApiResult<String> {
+        val url = endpoint("api/documents/$documentId/").newBuilder().addQueryParameter("fields", "id,content").build()
+        return call(authorized(url).get().build()) { response ->
+            val content = runCatching {
+                json.parseToJsonElement(response.body.string()).jsonObject["content"]?.jsonPrimitive?.contentOrNull
+            }.getOrNull()
+            if (content == null) ApiResult.Failure(ApiError.InvalidResponse("No text in the document response.")) else ApiResult.Success(content)
         }
     }
 

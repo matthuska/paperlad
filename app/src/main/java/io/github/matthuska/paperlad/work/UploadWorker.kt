@@ -33,7 +33,7 @@ class UploadWorker(context: Context, params: WorkerParameters) : CoroutineWorker
 
         dao.setStatus(upload.id, UploadStatus.UPLOADING, error = null, attempts = attempt)
         val result = try {
-            container.paperlessApi(config).uploadDocument(file, upload.title)
+            container.paperlessApi(config).uploadDocument(file, upload.title, upload.tagIds)
         } catch (e: CancellationException) {
             // Stopped by the system (e.g. network lost); WorkManager will run us again.
             withContext(NonCancellable) { dao.setStatus(upload.id, UploadStatus.QUEUED, null, attempt) }

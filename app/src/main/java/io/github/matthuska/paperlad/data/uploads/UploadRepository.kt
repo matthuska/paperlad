@@ -55,13 +55,14 @@ class UploadRepository(
     suspend fun discard(scan: PendingScan) = withContext(Dispatchers.IO) { scan.file.delete() }
 
     /** Records the upload and hands it to WorkManager. Returns the upload's id. */
-    suspend fun enqueue(scan: PendingScan, title: String?): Long {
+    suspend fun enqueue(scan: PendingScan, title: String?, tagIds: List<Int> = emptyList()): Long {
         val id = dao.insert(
             Upload(
                 fileName = scan.file.name,
                 title = title?.trim()?.ifBlank { null },
                 pageCount = scan.pageCount,
                 createdAt = System.currentTimeMillis(),
+                tagIds = tagIds,
             ),
         )
         schedule(id, ExistingWorkPolicy.KEEP)

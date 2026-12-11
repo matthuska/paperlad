@@ -1,7 +1,9 @@
 package io.github.matthuska.paperlad.data.uploads
 
+import androidx.room.ColumnInfo
 import androidx.room.Entity
 import androidx.room.PrimaryKey
+import androidx.room.TypeConverter
 
 /** Where an upload is in its life. Stored by name, so only ever append new values. */
 enum class UploadStatus {
@@ -41,4 +43,16 @@ data class Upload(
     val attempts: Int = 0,
     /** The Paperless document created from this upload (added in schema version 2). */
     val documentId: Int? = null,
+    /** Paperless tag ids to assign (schema version 3). Stored as "1,5,9". */
+    @ColumnInfo(defaultValue = "")
+    val tagIds: List<Int> = emptyList(),
 )
+
+/** Teaches Room to store a list of ids as one text column. */
+class Converters {
+    @TypeConverter
+    fun fromIds(ids: List<Int>): String = ids.joinToString(",")
+
+    @TypeConverter
+    fun toIds(text: String): List<Int> = text.split(",").mapNotNull { it.trim().toIntOrNull() }
+}

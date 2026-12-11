@@ -43,6 +43,29 @@ class MigrationTest {
         }
     }
 
+    @Test fun `2 to 3 adds empty tag lists`() {
+        helper.createDatabase(DB, 2).use { db ->
+            db.execSQL(
+                "INSERT INTO uploads (id, fileName, title, pageCount, createdAt, status, taskId, error, attempts, documentId) " +
+                    "VALUES (8, 'Scan.pdf', NULL, 1, 1000, 'CONSUMED', 'task-2', NULL, 1, 99)",
+            )
+        }
+        helper.runMigrationsAndValidate(DB, 3, true).use { db ->
+            db.query("SELECT documentId, tagIds FROM uploads WHERE id = 8").use { c ->
+                assertTrue(c.moveToFirst())
+                assertEquals(99, c.getInt(0))
+                assertEquals("", c.getString(1))
+            }
+        }
+    }
+
+    @Test fun `tag ids round-trip through the converter`() {
+        val converters = Converters()
+        assertEquals("3,14", converters.fromIds(listOf(3, 14)))
+        assertEquals(listOf(3, 14), converters.toIds("3,14"))
+        assertEquals(emptyList<Int>(), converters.toIds(""))
+    }
+
     private companion object {
         const val DB = "migration-test"
     }

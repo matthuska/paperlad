@@ -1,6 +1,7 @@
 package io.github.matthuska.paperlad.data.api
 
 import io.github.matthuska.paperlad.data.settings.ServerConfig
+import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonElement
@@ -30,6 +31,21 @@ data class ConsumptionTask(
     val message: String?,
     /** The created document, once [state] is SUCCESS. */
     val documentId: Int?,
+)
+
+/** A Paperless tag. [color] is a hex colour like "#a6cee3" (API v2+). */
+@Serializable
+data class Tag(
+    val id: Int,
+    val name: String,
+    val color: String? = null,
+)
+
+/** One page of a paginated list endpoint. */
+@Serializable
+private data class Page<T>(
+    val results: List<T>,
+    val next: String? = null,
 )
 
 /** What `GET /api/` tells us about the server. */
@@ -71,17 +87,51 @@ class PaperlessApi(
      * `POST /api/documents/post_document/`: queues [file] for consumption.
      * Returns the consumption task's UUID.
      */
-    suspend fun uploadDocument(file: File, title: String?): ApiResult<String> {
+    suspend fun uploadDocument(file: File, title: String?, tagIds: List<Int> = emptyList()): ApiResult<String> {
         val body = MultipartBody.Builder()
             .setType(MultipartBody.FORM)
             .addFormDataPart("document", file.name, file.asRequestBody(PDF))
             .apply { if (!title.isNullOrBlank()) addFormDataPart("title", title.trim()) }
+            // Paperless takes several tags as the same field repeated.
+            .apply { tagIds.forEach { addFormDataPart("tags", it.toString()) } }
             .build()
         val request = authorized(endpoint("api/documents/post_document/")).post(body).build()
         return call(request) { response ->
             when (val taskId = parseTaskId(response.body.string())) {
                 null -> ApiResult.Failure(ApiError.InvalidResponse("Upload accepted, but no task ID in the response."))
                 else -> ApiResult.Success(taskId)
+            }
+        }
+    }
+
+    /**
+     * `GET /api/tags/`: all tags, sorted by name. Walks the pages by number
+     * rather than following `next`, which behind a TLS-terminating proxy
+     * often points at http:// instead of https://.
+     */
+    suspend fun getTags(): ApiResult<List<Tag>> {
+        val tags = mutableListOf<Tag>()
+        var page = 1
+        while (true) {
+            val url = endpoint("api/tags/").newBuilder()
+                .addQueryParameter("page", page.toString())
+                .addQueryParameter("page_size", TAG_PAGE_SIZE.toString())
+                .addQueryParameter("ordering", "name")
+                .build()
+            val result = call(authorized(url).get().build()) { response ->
+                runCatching { json.decodeFromString<Page<Tag>>(response.body.string()) }
+                    .fold(
+                        onSuccess = { ApiResult.Success(it) },
+                        onFailure = { ApiResult.Failure(ApiError.InvalidResponse("Couldn't read the tag list.")) },
+                    )
+            }
+            when (result) {
+                is ApiResult.Failure -> return result
+                is ApiResult.Success -> {
+                    tags += result.value.results
+                    if (result.value.next == null || page >= MAX_TAG_PAGES) return ApiResult.Success(tags)
+                    page++
+                }
             }
         }
     }
@@ -134,6 +184,8 @@ class PaperlessApi(
 
     companion object {
         private val PDF = "application/pdf".toMediaType()
+        private const val TAG_PAGE_SIZE = 250
+        private const val MAX_TAG_PAGES = 40
         private val json = Json { ignoreUnknownKeys = true }
 
         /** A client tuned for large uploads over a possibly slow tailnet. Share one instance. */

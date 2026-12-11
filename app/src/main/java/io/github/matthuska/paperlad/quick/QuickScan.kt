@@ -21,8 +21,6 @@ object QuickScan {
     const val ACTION_SCAN = "io.github.matthuska.paperlad.action.SCAN"
     private const val SHORTCUT_ID = "scan"
 
-    fun isScanRequest(intent: Intent?): Boolean = intent?.action == ACTION_SCAN
-
     fun scanIntent(context: Context): Intent =
         Intent(ACTION_SCAN).setClass(context, MainActivity::class.java)
             .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP)

@@ -121,4 +121,4 @@ class UploadNotifications(private val context: Context) {
 }
 
 /** The name shown for an upload: its title, or the generated file name. */
-fun Upload.displayName(): String = title ?: fileName.removeSuffix(".pdf")
+fun Upload.displayName(): String = title ?: fileName.substringBeforeLast('.')

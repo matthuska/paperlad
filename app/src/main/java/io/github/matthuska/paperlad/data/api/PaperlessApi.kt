@@ -19,6 +19,7 @@ import okhttp3.Response
 import okhttp3.coroutines.executeAsync
 import java.io.File
 import java.io.IOException
+import java.net.UnknownHostException
 import java.net.UnknownServiceException
 import java.util.concurrent.TimeUnit
 
@@ -71,9 +72,14 @@ class PaperlessApi(
     private val http: OkHttpClient,
     private val config: ServerConfig,
 ) {
-    /** `GET /api/` with the token: checks the URL, the token and that it's Paperless. */
+    /**
+     * `GET /api/profile/` with the token: checks the URL, the token and that it's
+     * Paperless (the version headers). The profile is readable by every user,
+     * whatever their permissions. Not `/api/`: since Paperless 3.x that redirects
+     * to the HTML API docs, which answer a JSON request with 406.
+     */
     suspend fun testConnection(): ApiResult<ServerInfo> {
-        val request = authorized(endpoint("api/")).get().build()
+        val request = authorized(endpoint("api/profile/")).get().build()
         return call(request) { response ->
             val apiVersion = response.header("X-Api-Version")
             if (apiVersion == null) {
@@ -169,7 +175,9 @@ class PaperlessApi(
                 when {
                     response.isSuccessful -> onSuccess(response)
                     response.code == 401 || response.code == 403 -> ApiResult.Failure(ApiError.Unauthorized(response.code))
-                    else -> ApiResult.Failure(ApiError.Http(response.code, errorDetail(response.body.string())))
+                    else -> ApiResult.Failure(
+                        ApiError.Http(response.code, errorDetail(response.body.string()), response.header("Server")),
+                    )
                 }
             }
         } catch (e: UnknownServiceException) {
@@ -179,6 +187,8 @@ class PaperlessApi(
             } else {
                 ApiResult.Failure(ApiError.Network(e.message ?: e.javaClass.simpleName))
             }
+        } catch (e: UnknownHostException) {
+            ApiResult.Failure(ApiError.Network(unknownHostMessage(request.url.host)))
         } catch (e: IOException) {
             ApiResult.Failure(ApiError.Network(e.message ?: e.javaClass.simpleName))
         }
@@ -249,8 +259,26 @@ class PaperlessApi(
          * Paperless/DRF errors look like {"detail": "…"} or {"document": ["…"]}.
          * Flattens them into one readable line; falls back to the raw text.
          */
+        /** DNS lookup failed. For Tailscale names that almost always means the VPN doesn't cover us. */
+        internal fun unknownHostMessage(host: String): String =
+            if (host.endsWith(".ts.net")) {
+                "Can't find $host. Check that Tailscale is connected and that paperlad isn't " +
+                    "excluded from it (Tailscale → Settings → Split tunneling)."
+            } else {
+                "Can't find $host. Check the address and your connection."
+            }
+
+        private val HTML_TITLE = Regex("""<title[^>]*>(.*?)</title>""", setOf(RegexOption.IGNORE_CASE, RegexOption.DOT_MATCHES_ALL))
+        private val HTML_TAG = Regex("""<[^>]+>""")
+
         internal fun errorDetail(body: String): String? {
             if (body.isBlank()) return null
+            // An HTML error page (proxy, web server): its title, or else its text.
+            if (body.trimStart().startsWith("<")) {
+                val title = HTML_TITLE.find(body)?.groupValues?.get(1)
+                val text = (title ?: body.replace(HTML_TAG, " ")).replace(Regex("""\s+"""), " ").trim()
+                return text.take(200).ifBlank { null }
+            }
             val element = runCatching { json.parseToJsonElement(body) }.getOrNull()
                 ?: return body.trim().take(200)
             return flatten(element).joinToString("; ").ifBlank { null }?.take(300)

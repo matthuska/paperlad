@@ -45,14 +45,33 @@ class PaperlessApiTest {
         assertEquals(ApiResult.Success(ServerInfo(10, "2.20.1")), result)
         val request = server.takeRequest()
         assertEquals("GET", request.method)
-        assertEquals("/api/", request.url.encodedPath)
+        assertEquals("/api/profile/", request.url.encodedPath)
         assertEquals("Token secret-token", request.headers["Authorization"])
+    }
+
+    /** Paperless 3.x: `/api/` redirects to the HTML docs, which answer JSON requests with 406. */
+    @Test fun `testConnection works with Paperless 3 and never asks api root`() = runTest {
+        server.dispatcher = object : mockwebserver3.Dispatcher() {
+            override fun dispatch(request: mockwebserver3.RecordedRequest) = when (request.url.encodedPath) {
+                "/api/" -> MockResponse.Builder().code(302).addHeader("Location", "schema/view/").build()
+                "/api/schema/view/" -> response(406, "406 Not Acceptable", "Server" to "granian")
+                "/api/profile/" -> response(200, "{}", "X-Api-Version" to "10", "X-Version" to "3.5.1")
+                else -> response(404)
+            }
+        }
+        assertEquals(ApiResult.Success(ServerInfo(10, "3.5.1")), api().testConnection())
+    }
+
+    @Test fun `http errors name the server that sent them`() = runTest {
+        server.enqueue(response(502, "<html><head><title>502 Bad Gateway</title></head><body>nginx</body></html>", "Server" to "nginx"))
+        val error = (api().testConnection() as ApiResult.Failure).error
+        assertEquals("HTTP 502 from nginx: 502 Bad Gateway", error.message)
     }
 
     @Test fun `testConnection respects a path prefix`() = runTest {
         server.enqueue(response(200, "{}", "X-Api-Version" to "9"))
         api(prefix = "/paperless/").testConnection()
-        assertEquals("/paperless/api/", server.takeRequest().url.encodedPath)
+        assertEquals("/paperless/api/profile/", server.takeRequest().url.encodedPath)
     }
 
     @Test fun `testConnection maps 401 to Unauthorized`() = runTest {
@@ -73,6 +92,20 @@ class PaperlessApiTest {
         val error = (result as ApiResult.Failure).error
         assertTrue(error is ApiError.Network)
         assertTrue(error.isTransient)
+    }
+
+    @Test fun `unknown host explains Tailscale for ts net names`() {
+        assertTrue(PaperlessApi.unknownHostMessage("paperless.tail1.ts.net").contains("Split tunneling"))
+        assertEquals(
+            "Can't find paperless.example.org. Check the address and your connection.",
+            PaperlessApi.unknownHostMessage("paperless.example.org"),
+        )
+    }
+
+    @Test fun `errorDetail reduces HTML pages to their title or text`() {
+        assertEquals("403 Forbidden", PaperlessApi.errorDetail("<html><title> 403\n Forbidden </title><body>x</body></html>"))
+        assertEquals("Service down for maintenance", PaperlessApi.errorDetail("<h1>Service down</h1>\n<p>for maintenance</p>"))
+        assertEquals("406 Not Acceptable", PaperlessApi.errorDetail("406 Not Acceptable"))
     }
 
     // --- uploadDocument ---------------------------------------------------

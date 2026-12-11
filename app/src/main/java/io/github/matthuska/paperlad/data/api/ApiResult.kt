@@ -31,9 +31,13 @@ sealed interface ApiError {
         override val isTransient = false
     }
 
-    /** Any other HTTP error; 5xx, 408 and 429 are transient, other 4xx are permanent. */
-    data class Http(val code: Int, val detail: String?) : ApiError {
-        override val message = "HTTP $code" + (detail?.let { ": $it" } ?: "")
+    /**
+     * Any other HTTP error; 5xx, 408 and 429 are transient, other 4xx are permanent.
+     * [server] is the response's Server header, which tells Paperless apart from a
+     * proxy in front of it when something unexpected answers.
+     */
+    data class Http(val code: Int, val detail: String?, val server: String? = null) : ApiError {
+        override val message = "HTTP $code" + (server?.let { " from $it" } ?: "") + (detail?.let { ": $it" } ?: "")
         override val isTransient = code >= 500 || code == 408 || code == 429
     }
 

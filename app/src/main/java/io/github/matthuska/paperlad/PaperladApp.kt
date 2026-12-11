@@ -16,6 +16,9 @@ class PaperladApp : Application() {
         super.onCreate()
         container = AppContainer(this)
         container.notifications.createChannels()
-        container.applicationScope.launch { container.uploads.deleteOrphanedFiles() }
+        container.applicationScope.launch {
+            container.uploads.deleteOrphanedFiles()
+            container.uploads.resumeConsumptionChecks()
+        }
     }
 }

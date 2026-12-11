@@ -121,6 +121,55 @@ class PaperlessApiTest {
         assertEquals(ApiResult.Failure(ApiError.Unauthorized(403)), api().uploadDocument(pdf(), null))
     }
 
+    // --- getTask ----------------------------------------------------------
+
+    @Test fun `getTask queries by task id and parses the v9 list`() = runTest {
+        server.enqueue(
+            response(
+                200,
+                """[{"id": 5, "task_id": "abc", "status": "SUCCESS", "result": "Success. New document id 42 created",
+                    "related_document": "42", "task_file_name": "scan.pdf"}]""",
+            ),
+        )
+        val result = api().getTask("abc")
+        assertEquals(ApiResult.Success(ConsumptionTask(TaskState.SUCCESS, "Success. New document id 42 created", 42)), result)
+        val request = server.takeRequest()
+        assertEquals("/api/tasks/", request.url.encodedPath)
+        assertEquals("abc", request.url.queryParameter("task_id"))
+    }
+
+    @Test fun `getTask parses the paginated v10 shape`() = runTest {
+        server.enqueue(
+            response(
+                200,
+                """{"count": 1, "next": null, "previous": null, "results": [{"task_id": "abc", "status": "FAILURE",
+                    "result": "scan.pdf: Not consuming scan.pdf: It is a duplicate of Bill (#3)", "related_document": null,
+                    "task_type": "consume_file", "trigger_source": "api_upload"}]}""",
+            ),
+        )
+        val task = (api().getTask("abc") as ApiResult.Success).value!!
+        assertEquals(TaskState.FAILURE, task.state)
+        assertEquals(null, task.documentId)
+        assertTrue(task.message!!.contains("duplicate"))
+    }
+
+    @Test fun `getTask returns null while the task isn't listed`() = runTest {
+        server.enqueue(response(200, "[]"))
+        assertEquals(ApiResult.Success(null), api().getTask("abc"))
+    }
+
+    @Test fun `getTask maps running states`() {
+        fun state(status: String) = PaperlessApi.parseTask(
+            kotlinx.serialization.json.Json.parseToJsonElement("""[{"task_id": "t", "status": "$status"}]"""),
+            "t",
+        )?.state
+        assertEquals(TaskState.PENDING, state("PENDING"))
+        assertEquals(TaskState.RUNNING, state("STARTED"))
+        assertEquals(TaskState.RUNNING, state("RETRY"))
+        assertEquals(TaskState.FAILURE, state("REVOKED"))
+        assertEquals(TaskState.PENDING, state("SOMETHING_NEW"))
+    }
+
     // --- parsing helpers --------------------------------------------------
 
     @Test fun `parseTaskId accepts bare string and object forms`() {

@@ -6,6 +6,7 @@ import android.os.Build
 import android.text.format.DateUtils
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -22,6 +23,8 @@ import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.text.input.TextFieldLineLimits
 import androidx.compose.foundation.text.input.rememberTextFieldState
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.outlined.OpenInNew
+import androidx.compose.material.icons.outlined.Block
 import androidx.compose.material.icons.outlined.Close
 import androidx.compose.material.icons.outlined.CloudDone
 import androidx.compose.material.icons.outlined.CloudUpload
@@ -30,6 +33,7 @@ import androidx.compose.material.icons.outlined.ErrorOutline
 import androidx.compose.material.icons.outlined.Refresh
 import androidx.compose.material.icons.outlined.Schedule
 import androidx.compose.material.icons.outlined.Settings
+import androidx.compose.material.icons.outlined.TaskAlt
 import androidx.compose.material.icons.outlined.SettingsEthernet
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.CircularProgressIndicator
@@ -58,6 +62,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextOverflow
@@ -101,10 +106,14 @@ fun ScanRoute(container: AppContainer, onOpenSettings: () -> Unit) {
         if (needsPermission) notificationPermission.launch(Manifest.permission.POST_NOTIFICATIONS) else startScanner()
     }
 
+    val uriHandler = LocalUriHandler.current
     ScanScreen(
         state = state,
         onScan = onScan,
         onOpenSettings = onOpenSettings,
+        onOpenDocument = { documentId ->
+            state.serverUrl?.resolve("documents/$documentId/details")?.let { uriHandler.openUri(it.toString()) }
+        },
         onUpload = viewModel::upload,
         onDiscard = viewModel::discard,
         onRetry = viewModel::retry,
@@ -124,6 +133,7 @@ fun ScanScreen(
     state: ScanUiState,
     onScan: () -> Unit,
     onOpenSettings: () -> Unit,
+    onOpenDocument: (documentId: Int) -> Unit,
     onUpload: (title: String?) -> Unit,
     onDiscard: () -> Unit,
     onRetry: (Long) -> Unit,
@@ -200,6 +210,7 @@ fun ScanScreen(
                             upload = upload,
                             onRetry = { onRetry(upload.id) },
                             onRemove = { onRemove(upload.id) },
+                            onOpen = upload.documentId?.let { id -> { onOpenDocument(id) } },
                             modifier = Modifier.animateItem(),
                         )
                     }
@@ -213,13 +224,22 @@ fun ScanScreen(
     }
 }
 
-/** One upload: status icon, name, status line, and actions where the user can do something. */
+/**
+ * One upload: status icon, name, status line, and actions where the user can
+ * do something. Consumed uploads open the document in Paperless when tapped.
+ */
 @Composable
-private fun UploadItem(upload: Upload, onRetry: () -> Unit, onRemove: () -> Unit, modifier: Modifier = Modifier) {
+private fun UploadItem(
+    upload: Upload,
+    onRetry: () -> Unit,
+    onRemove: () -> Unit,
+    onOpen: (() -> Unit)?,
+    modifier: Modifier = Modifier,
+) {
     val colors = MaterialTheme.colorScheme
-    val isFailed = upload.status == UploadStatus.FAILED
+    val isFailed = upload.status == UploadStatus.FAILED || upload.status == UploadStatus.REJECTED
     ListItem(
-        modifier = modifier,
+        modifier = if (onOpen != null) modifier.clickable(onClickLabel = "Open in Paperless", onClick = onOpen) else modifier,
         leadingContent = {
             Box(Modifier.size(24.dp), contentAlignment = Alignment.Center) {
                 when (upload.status) {
@@ -227,6 +247,8 @@ private fun UploadItem(upload: Upload, onRetry: () -> Unit, onRemove: () -> Unit
                     UploadStatus.UPLOADING -> CircularProgressIndicator(Modifier.size(22.dp), strokeWidth = 2.5.dp)
                     UploadStatus.UPLOADED -> Icon(Icons.Outlined.CloudDone, contentDescription = "Uploaded", tint = colors.primary)
                     UploadStatus.FAILED -> Icon(Icons.Outlined.ErrorOutline, contentDescription = "Failed", tint = colors.error)
+                    UploadStatus.CONSUMED -> Icon(Icons.Outlined.TaskAlt, contentDescription = "In Paperless", tint = colors.primary)
+                    UploadStatus.REJECTED -> Icon(Icons.Outlined.Block, contentDescription = "Rejected by Paperless", tint = colors.error)
                 }
             }
         },
@@ -250,6 +272,12 @@ private fun UploadItem(upload: Upload, onRetry: () -> Unit, onRemove: () -> Unit
             UploadStatus.QUEUED -> {
                 { TooltipIconButton(Icons.Outlined.Close, "Cancel upload", onRemove) }
             }
+            UploadStatus.REJECTED -> {
+                { TooltipIconButton(Icons.Outlined.Close, "Remove", onRemove) }
+            }
+            UploadStatus.CONSUMED -> onOpen?.let { open ->
+                { TooltipIconButton(Icons.AutoMirrored.Outlined.OpenInNew, "Open in Paperless", open) }
+            }
             else -> null
         },
     ) {
@@ -267,8 +295,11 @@ private fun statusLine(upload: Upload): String {
     return when (upload.status) {
         UploadStatus.QUEUED -> upload.error?.let { "Will retry: $it" } ?: "Waiting to upload · $pages"
         UploadStatus.UPLOADING -> "Uploading · $pages"
-        UploadStatus.UPLOADED -> "Uploaded · $pages · $time"
+        // While error is null the consumption check is still running.
+        UploadStatus.UPLOADED -> if (upload.error == null) "Uploaded, Paperless is processing it · $pages" else "Uploaded · $pages · $time"
         UploadStatus.FAILED -> upload.error ?: "Upload failed"
+        UploadStatus.CONSUMED -> "In Paperless · $pages · $time"
+        UploadStatus.REJECTED -> upload.error ?: "Paperless couldn't process it"
     }
 }
 

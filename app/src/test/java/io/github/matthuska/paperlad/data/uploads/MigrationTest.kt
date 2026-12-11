@@ -1,0 +1,49 @@
+package io.github.matthuska.paperlad.data.uploads
+
+import androidx.room.testing.MigrationTestHelper
+import androidx.sqlite.db.framework.FrameworkSQLiteOpenHelperFactory
+import androidx.test.ext.junit.runners.AndroidJUnit4
+import androidx.test.platform.app.InstrumentationRegistry
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
+import org.junit.Rule
+import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.annotation.Config
+
+/** Upgrading the app must keep the uploads already on the phone. */
+@RunWith(AndroidJUnit4::class)
+@Config(sdk = [35])
+class MigrationTest {
+    @get:Rule
+    val helper = MigrationTestHelper(
+        InstrumentationRegistry.getInstrumentation(),
+        AppDatabase::class.java,
+        emptyList(),
+        FrameworkSQLiteOpenHelperFactory(),
+    )
+
+    @Test fun `1 to 2 keeps uploads and adds documentId`() {
+        helper.createDatabase(DB, 1).use { db ->
+            db.execSQL(
+                "INSERT INTO uploads (id, fileName, title, pageCount, createdAt, status, taskId, error, attempts) " +
+                    "VALUES (7, 'Scan.pdf', 'Gas bill', 2, 1000, 'UPLOADED', 'task-1', NULL, 1)",
+            )
+        }
+
+        helper.runMigrationsAndValidate(DB, 2, true).use { db ->
+            db.query("SELECT fileName, title, status, taskId, documentId FROM uploads WHERE id = 7").use { c ->
+                assertTrue(c.moveToFirst())
+                assertEquals("Scan.pdf", c.getString(0))
+                assertEquals("Gas bill", c.getString(1))
+                assertEquals("UPLOADED", c.getString(2))
+                assertEquals("task-1", c.getString(3))
+                assertTrue(c.isNull(4))
+            }
+        }
+    }
+
+    private companion object {
+        const val DB = "migration-test"
+    }
+}

@@ -116,6 +116,10 @@ room {
     schemaDirectory("$projectDir/schemas")
 }
 
+// The Robolectric migration test reads the exported schemas through the app's
+// assets, so they're added to debug builds only (a few KB; never in release).
+android.sourceSets.getByName("debug").assets.directories.add("schemas")
+
 dependencies {
     implementation(libs.androidx.core.ktx)
     implementation(libs.androidx.activity.compose)
@@ -145,6 +149,7 @@ dependencies {
     testImplementation(libs.kotlinx.coroutines.test)
     testImplementation(libs.okhttp.mockwebserver)
     testImplementation(libs.androidx.work.testing)
+    testImplementation(libs.androidx.room.testing)
     testImplementation(libs.androidx.test.ext.junit)
     testImplementation(libs.robolectric)
     testImplementation(libs.roborazzi)

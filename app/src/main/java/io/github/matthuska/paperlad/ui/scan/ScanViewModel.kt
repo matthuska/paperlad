@@ -14,6 +14,7 @@ import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
+import okhttp3.HttpUrl
 import java.io.IOException
 
 data class ScanUiState(
@@ -21,6 +22,8 @@ data class ScanUiState(
     val loaded: Boolean = false,
     val uploads: List<Upload> = emptyList(),
     val serverConfigured: Boolean = true,
+    /** Base URL of the saved server, for links to consumed documents. */
+    val serverUrl: HttpUrl? = null,
     /** A finished scan waiting for its title; shows the dialog. */
     val pendingScan: PendingScan? = null,
     /** One-off message for a snackbar; the UI calls [ScanViewModel.messageShown] after showing it. */
@@ -36,11 +39,18 @@ class ScanViewModel(
 
     val state: StateFlow<ScanUiState> = combine(
         uploads.recentUploads(),
-        settings.serverConfig.map { it != null },
+        settings.serverConfig.map { it?.baseUrl },
         pendingScan,
         message,
-    ) { list, configured, pending, msg ->
-        ScanUiState(loaded = true, uploads = list, serverConfigured = configured, pendingScan = pending, message = msg)
+    ) { list, serverUrl, pending, msg ->
+        ScanUiState(
+            loaded = true,
+            uploads = list,
+            serverConfigured = serverUrl != null,
+            serverUrl = serverUrl,
+            pendingScan = pending,
+            message = msg,
+        )
     }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), ScanUiState())
 
     /** The scanner finished: keep a private copy of the PDF and ask for a title. */

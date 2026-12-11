@@ -8,6 +8,7 @@ import io.github.matthuska.paperlad.data.settings.SettingsRepository
 import io.github.matthuska.paperlad.data.uploads.AppDatabase
 import io.github.matthuska.paperlad.data.uploads.UploadRepository
 import io.github.matthuska.paperlad.notifications.UploadNotifications
+import io.github.matthuska.paperlad.quality.PageQuality
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -36,6 +37,7 @@ class AppContainer(context: Context) {
     val uploadDao by lazy { database.uploadDao() }
     val uploads by lazy { UploadRepository(appContext, uploadDao, WorkManager.getInstance(appContext)) }
     val notifications = UploadNotifications(appContext)
+    val pageQuality = PageQuality(appContext)
 
     /** One OkHttp client for the whole app: it owns the connection pool and threads. */
     private val httpClient: OkHttpClient by lazy { PaperlessApi.defaultHttpClient() }

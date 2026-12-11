@@ -9,6 +9,7 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.outlined.Check
+import androidx.compose.material.icons.outlined.BlurOn
 import androidx.compose.material.icons.outlined.Search
 import androidx.compose.material.icons.outlined.UploadFile
 import androidx.compose.material3.FilterChip
@@ -65,6 +66,8 @@ import androidx.compose.material3.Scaffold
 import androidx.compose.material3.SnackbarDuration
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
+import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
@@ -108,7 +111,7 @@ fun ScanRoute(
 ) {
     val viewModel: ScanViewModel = viewModel(
         factory = viewModelFactory {
-            initializer { ScanViewModel(container.uploads, container.settings, container::paperlessApi) }
+            initializer { ScanViewModel(container.uploads, container.settings, container::paperlessApi, container.pageQuality::blurryPages) }
         },
     )
     val state by viewModel.state.collectAsStateWithLifecycle()
@@ -151,6 +154,10 @@ fun ScanRoute(
         onUpload = viewModel::upload,
         onRetryTags = viewModel::loadTags,
         onDiscard = viewModel::discard,
+        onRescan = {
+            viewModel.discard()
+            onScan()
+        },
         onRetry = viewModel::retry,
         onRemove = viewModel::remove,
         onMessageShown = viewModel::messageShown,
@@ -172,6 +179,7 @@ fun ScanScreen(
     onUpload: (title: String?, tagIds: List<Int>) -> Unit,
     onRetryTags: () -> Unit,
     onDiscard: () -> Unit,
+    onRescan: () -> Unit,
     onRetry: (Long) -> Unit,
     onRemove: (Long) -> Unit,
     onMessageShown: () -> Unit,
@@ -256,7 +264,14 @@ fun ScanScreen(
     }
 
     state.pending?.let { pending ->
-        UploadDialog(pending = pending, tags = state.tags, onUpload = onUpload, onRetryTags = onRetryTags, onDiscard = onDiscard)
+        UploadDialog(
+            pending = pending,
+            tags = state.tags,
+            onUpload = onUpload,
+            onRetryTags = onRetryTags,
+            onDiscard = onDiscard,
+            onRescan = onRescan,
+        )
     }
 }
 
@@ -357,6 +372,7 @@ private fun UploadDialog(
     onUpload: (String?, List<Int>) -> Unit,
     onRetryTags: () -> Unit,
     onDiscard: () -> Unit,
+    onRescan: () -> Unit,
 ) {
     val title = rememberTextFieldState()
     var selected by rememberSaveable { mutableStateOf(intArrayOf()) }
@@ -391,6 +407,9 @@ private fun UploadDialog(
                     maxLines = 6,
                     overflow = TextOverflow.Ellipsis,
                 )
+                if (pending.blurryPages.isNotEmpty()) {
+                    BlurWarning(pending.blurryPages, pending.pageCount, onRescan)
+                }
                 // Several files keep their own names, so only a single file gets a title.
                 if (pending.files.size == 1) OutlinedTextField(
                     state = title,
@@ -412,6 +431,46 @@ private fun UploadDialog(
         confirmButton = { TextButton(onClick = upload) { Text("Upload") } },
         dismissButton = { TextButton(onClick = onDiscard) { Text("Discard") } },
     )
+}
+
+/**
+ * Shown when the blur check flags pages. A warning, not a block: the scan may
+ * still be good enough, so Upload stays the main action.
+ */
+@Composable
+private fun BlurWarning(pages: List<Int>, pageCount: Int, onRescan: () -> Unit) {
+    val colors = MaterialTheme.colorScheme
+    Surface(
+        color = colors.errorContainer,
+        contentColor = colors.onErrorContainer,
+        shape = MaterialTheme.shapes.medium,
+        modifier = Modifier.fillMaxWidth(),
+    ) {
+        Column(modifier = Modifier.padding(start = 16.dp, top = 12.dp, end = 8.dp, bottom = 4.dp)) {
+            Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                Icon(Icons.Outlined.BlurOn, contentDescription = null)
+                Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                    Text(blurText(pages, pageCount), style = MaterialTheme.typography.bodyMedium)
+                    Text(
+                        "Hold the phone steady, or add light, and scan again.",
+                        style = MaterialTheme.typography.bodySmall,
+                    )
+                }
+            }
+            TextButton(
+                onClick = onRescan,
+                colors = ButtonDefaults.textButtonColors(contentColor = colors.onErrorContainer),
+                modifier = Modifier.align(Alignment.End),
+            ) { Text("Scan again") }
+        }
+    }
+}
+
+internal fun blurText(pages: List<Int>, pageCount: Int): String = when {
+    pageCount <= 1 -> "This scan looks blurry."
+    pages.size == pageCount -> "All pages look blurry."
+    pages.size == 1 -> "Page ${pages[0]} looks blurry."
+    else -> "Pages ${pages.dropLast(1).joinToString(", ")} and ${pages.last()} look blurry."
 }
 
 /** Tags as filter chips; a filter field appears once there are many. */

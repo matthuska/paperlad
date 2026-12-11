@@ -10,14 +10,18 @@ and the PDF goes straight to Paperless. No cloud storage in between.
 
 - Document scanning with Google's ML Kit scanner: edge detection, cleanup,
   multiple pages, and importing from the gallery.
-- Optional title before uploading.
+- Optional title and Paperless tags before uploading.
+- Share PDFs and images from other apps (Files, Photos, email attachments) to
+  paperlad, one or several at a time.
+- Start a scan in one tap from a Quick Settings tile or the launcher shortcut.
 - Uploads run in the background (Android WorkManager). They wait for a
   network connection, retry with growing delays when the server is
   unreachable (for example when Tailscale is down), and survive the app being
   closed or the phone restarting.
 - PDFs are kept in app-private storage until Paperless has them.
-- A list of recent uploads with their status, plus notifications for
-  successes and failures.
+- A list of recent uploads with their status. paperlad keeps checking until
+  Paperless has actually added the document (or rejected it, for example as a
+  duplicate), notifies you, and lets you open the document in Paperless.
 - Settings for the server URL and API token, a **Test connection** button, and
   version/build/commit info.
 
@@ -36,16 +40,6 @@ No special settings are needed. Each build has its own release tag
 `v0.1.<build>`, which matches the app's version name `0.1.<build>`, so
 Obtainium can tell when there's a newer build. Only the newest 10 releases are
 kept.
-
-**While the repository is private,** Obtainium needs a GitHub token to see it:
-
-1. On GitHub, go to **Settings → Developer settings → Personal access tokens →
-   Fine-grained tokens → Generate new token**.
-2. Under *Repository access*, choose **Only select repositories** and pick
-   `matthuska/paperlad`. Under *Permissions → Repository permissions*, set
-   **Contents** to **Read-only**.
-3. In Obtainium, open **Settings**, find the GitHub source, and paste the token
-   into its personal access token field.
 
 ## Set up the app
 
@@ -66,9 +60,26 @@ Open **Settings** in paperlad, enter the server URL and the token, tap
 - Include the scheme: `https://paperless.example.org` or
   `http://paperless.<tailnet>.ts.net:8000`.
 - Plain `http://` is only allowed to Tailscale MagicDNS names (`*.ts.net`).
-  Tailscale already encrypts that traffic. Use the full MagicDNS name, not a
-  `100.x.y.z` address.
+  Use the full MagicDNS name, not a `100.x.y.z` address.
 - A reverse-proxy path such as `https://example.org/paperless/` works too.
+
+**About plain HTTP:** over `http://`, the API token and your documents are
+protected only by Tailscale's own encryption (WireGuard) between your devices.
+That's fine when the `*.ts.net` name points straight at the Paperless machine.
+If that machine passes the traffic on over a normal network, for example a
+reverse proxy forwarding to another host, that last hop is unencrypted. Use
+`https://` whenever the server offers it.
+
+### Scan faster, or upload existing files
+
+- **Quick Settings tile:** in paperlad's Settings, tap **Add Quick Settings
+  tile** (Android 13 and later), or add "Scan to Paperless" by editing the
+  Quick Settings panel. One tap opens the scanner.
+- **Launcher shortcut:** long-press the paperlad icon and tap **Scan**, or tap
+  **Add to home screen** in Settings for a separate Scan icon.
+- **Share:** in any app, share a PDF or image and pick paperlad. Several files
+  become separate documents, each with its own name. Paperless takes PDF, JPEG,
+  PNG, WebP, TIFF and GIF; other files are skipped.
 
 ## Build it yourself
 
@@ -183,12 +194,13 @@ keystores work.
 ```
 app/src/main/java/io/github/matthuska/paperlad/
 ├── PaperladApp.kt, AppContainer.kt   app start-up and manual dependency wiring
-├── MainActivity.kt                   hosts the Compose UI
+├── MainActivity.kt                   hosts the Compose UI; takes scan and share requests
 ├── data/api/        PaperlessApi: typed REST client (OkHttp + kotlinx.serialization)
 ├── data/settings/   server URL + token (DataStore)
-├── data/uploads/    upload queue: Room table, pending PDFs, WorkManager jobs
-├── work/            UploadWorker and its retry policy
+├── data/uploads/    upload queue: Room table, pending files, WorkManager jobs
+├── work/            upload and "did Paperless add it?" workers, with their retry policies
 ├── scan/            ML Kit document scanner launcher
+├── quick/           Quick Settings tile, launcher shortcut, incoming intents
 ├── notifications/   upload notifications
 └── ui/              Compose screens (Material 3): scan/uploads, settings
 ```
